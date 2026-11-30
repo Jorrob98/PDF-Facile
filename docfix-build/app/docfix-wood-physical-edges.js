@@ -16,6 +16,46 @@
   const hi=Math.max(r,g,b),lo=Math.min(r,g,b);
   return hi>55&&(hi-lo)/Math.max(1,hi)<.53;
  }
+ // A contour-derived seed is independent of the bounding rectangle. The
+ // convex hull is reduced to four dominant vertices; it is only a seed,
+ // never a certificate. Incomplete corners still fail the material gates.
+ function contourSeed(data,w,h,rough){
+  const minX=Math.max(1,Math.floor(Math.min(...rough.map(p=>p.x*w)))-5);
+  const maxX=Math.min(w-2,Math.ceil(Math.max(...rough.map(p=>p.x*w)))+5);
+  const minY=Math.max(1,Math.floor(Math.min(...rough.map(p=>p.y*h)))-5);
+  const maxY=Math.min(h-2,Math.ceil(Math.max(...rough.map(p=>p.y*h)))+5);
+  const points=[];
+  for(let y=minY;y<=maxY;y++){
+   let l=-1,r=-1;
+   for(let x=minX;x<=maxX;x++){
+    const k=(y*w+x)*4;
+    if(!neutral(data[k],data[k+1],data[k+2]))continue;
+    if(l<0)l=x;r=x;
+   }
+   if(l>=0&&r-l>8){points.push({x:l,y});points.push({x:r,y});}
+  }
+  if(points.length<80)return null;
+  points.sort((a,b)=>a.x-b.x||a.y-b.y);
+  const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  const half=arr=>{const out=[];for(const p of arr){while(out.length>=2&&cross(out[out.length-2],out[out.length-1],p)<=0)out.pop();out.push(p);}return out;};
+  let hull=half(points).slice(0,-1).concat(half(points.slice().reverse()).slice(0,-1));
+  if(hull.length<4||hull.length>100)return null;
+  const area=q=>Math.abs(q.reduce((s,p,i)=>s+p.x*q[(i+1)%q.length].y-p.y*q[(i+1)%q.length].x,0))/2;
+  const original=area(hull);
+  while(hull.length>4){
+   let best=Infinity,at=-1;
+   for(let i=0;i<hull.length;i++){const cost=Math.abs(cross(hull[(i+hull.length-1)%hull.length],hull[i],hull[(i+1)%hull.length]));if(cost<best){best=cost;at=i;}}
+   hull.splice(at,1);
+  }
+  if(original<10000||area(hull)/original<.90)return null;
+  const topLeft=hull.reduce((i,p,j)=>p.x+p.y<hull[i].x+hull[i].y?j:i,0);
+  hull=hull.slice(topLeft).concat(hull.slice(0,topLeft));
+  if(hull.some((p,i)=>cross(p,hull[(i+1)%4],hull[(i+2)%4])<400))return null;
+  const ww=(dist(hull[0],hull[1])+dist(hull[2],hull[3]))/2;
+  const hh=(dist(hull[0],hull[3])+dist(hull[1],hull[2]))/2;
+  if(ww/hh<1.38||ww/hh>1.86)return null;
+  return hull.map(p=>({x:p.x/w,y:p.y/h}));
+ }
  function fitSide(points,extent,axis){
   if(points.length<18)return null;
   let inliers=points.slice();
@@ -39,7 +79,7 @@
   const error=median(residuals);
   const minT=Math.min(...inliers.map(p=>p.t)),maxT=Math.max(...inliers.map(p=>p.t));
   const span=maxT-minT;
-  if(error>2.1||span<extent*.49||Math.abs(a)>0.17)return null;
+  if(error>2.1||span<extent*.49||Math.abs(a)>(axis.oriented?.39:.17))return null;
   const min=axis.start+.14*axis.length,max=axis.start+.86*axis.length;
   const groups=[0,0,0];
   for(const p of inliers){
@@ -91,6 +131,13 @@
   const seeded=orientedRetry?[
    [0,1],[1,2],[3,2],[0,3]
   ].map(([i,j])=>({x1:rx[i],y1:ry[i],x2:rx[j],y2:ry[j]})):null;
+  if(seeded){
+   for(const [i,side] of sided.entries()){
+    const e=seeded[i],t0=side.vertical?e.y1:e.x1,t1=side.vertical?e.y2:e.x2;
+    if(t1-t0<60)return null;
+    side.start=t0;side.length=t1-t0;
+   }
+  }
   const fitted={};
   for(const [sideIndex,side] of sided.entries()){
    const samples=[];
@@ -123,7 +170,7 @@
     }
     if(best)samples.push(best);
    }
-   const fit=fitSide(samples,side.length,{start:side.start,length:side.length,rough:side.rough});
+   const fit=fitSide(samples,side.length,{start:side.start,length:side.length,rough:side.rough,oriented:orientedRetry});
    if(!fit||samples.length<Math.max(18,(end-begin)/stride*.58))return null;
    fitted[side.name]=fit;
   }
@@ -153,8 +200,9 @@
    return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x);
   });
   if(cross.some(n=>n<600))return null;
-  const originalArea=bw*bh;
-  const newArea=width*height;
+  const pixelArea=q=>Math.abs(q.reduce((s,p,i)=>s+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
+  const originalArea=orientedRetry?pixelArea(rx.map((x,i)=>({x,y:ry[i]}))):bw*bh;
+  const newArea=orientedRetry?pixelArea(corners):width*height;
   if(newArea/originalArea<.78||newArea/originalArea>1.12)return null;
   const quad=corners.map(p=>({x:p.x/w,y:p.y/h}));
   // Check the short arms of EVERY physical corner. Side fitting samples
@@ -330,14 +378,19 @@
     if(proposal?.verified===true&&proposal?.support?.sidesOk===4)
      seed=proposal.quad;
    }catch(error){console.warn('DocFix: second edge proposal unavailable',error);}
-   if(!Array.isArray(seed)||seed.length!==4)return first;
-   const retry=inspectRGBA(rgba,w,h,seed,{source,orientedRetry:true});
-   if(retry?.physicallyVerified===true){
-    retry.method+=' · secondo passaggio orientato';
-    retry.diagnostic.retry=true;
-    return retry;
+   const contour=contourSeed(rgba,w,h,rough);
+   let preview=first;
+   for(const candidate of [seed,contour]){
+    if(!Array.isArray(candidate)||candidate.length!==4)continue;
+    const retry=inspectRGBA(rgba,w,h,candidate,{source,orientedRetry:true});
+    if(retry?.physicallyVerified===true){
+     retry.method+=' · secondo passaggio orientato';
+     retry.diagnostic.retry=true;
+     return retry;
+    }
+    preview=preview||retry;
    }
-   return first||retry;
+   return preview;
   }catch(error){console.warn('DocFix: rifinitura quattro bordi sul legno non disponibile',error);return null;}
   finally{c.width=1;c.height=1;}
  }
