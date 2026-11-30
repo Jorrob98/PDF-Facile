@@ -47,5 +47,26 @@ function make(entries){
  assert.strictEqual(originals[1],back);
  assert.ok(notes.some(s=>s.includes('nessun bordo')));
  assert.ok(statusMessages.some(s=>s.includes('PDF salvato')));
- console.log('PASS: main bottom PDF button saves one untouched original per upload even for phantom duplicate previews');
+ // Different pages of a scanned PDF share the sourceIndex but not the canvas.
+ const third={width:1000,height:1500}, vector={width:1400,height:1800};
+ const mixed=make([
+  {kind:'raster',original:front,processed:crop,sourceIndex:8,manualPending:true},
+  {kind:'raster',original:front,processed:crop,sourceIndex:8,manualPending:true},
+  {kind:'raster',original:back,processed:crop,sourceIndex:8},
+  {kind:'raster',original:third,processed:crop,sourceIndex:8},
+  {kind:'vector',original:vector,processed:crop,sourceIndex:9}
+ ]);
+ await mixed.fn();
+ assert.equal(mixed.calls.length,2);
+ assert.equal(mixed.calls[0].length,4,'all distinct scanned PDF pages must survive');
+ assert.deepEqual(mixed.calls[0].map(e=>e.processed),[front,back,third,vector]);
+ assert.strictEqual(mixed.calls[0][3].processed,vector,'vector preview must not replace original page');
+ const missing=make([
+  {kind:'raster',original:front,processed:crop,sourceIndex:8,manualPending:true},
+  {kind:'vector',processed:crop,sourceIndex:9}
+ ]);
+ await missing.fn();
+ assert.equal(missing.calls.length,0,'never export an incomplete original set silently');
+ assert.ok(missing.statusMessages.some(s=>s.includes('manca una pagina PDF originale')));
+ console.log('PASS: safe PDF export preserves distinct original canvases, including multipage scans and vector pages; missing original blocks export');
 })().catch(error=>{console.error(error);process.exitCode=1;});
