@@ -33,6 +33,16 @@ assert.ok(same.w<=same.pageW&&same.h<=same.pageH&&same.x>=0&&same.y>=0,'A4 mode 
  const entries=[{processed:{width:72,height:48},source:'fronte.jpg'},{processed:{width:72,height:48},source:'retro.jpg'}];
  const result=await pdf.create(entries,{encodeJPEG:async()=>jpg,mode:'document',onProgress:()=>progress++});
  pdf.validate(result,2);
+ await pdf.verifyRaster(result,2);
+ await assert.rejects(()=>pdf.verifyRaster(result,1),/Indice PDF|Numero di pagine/);
+ const truncated=new Blob([result.slice(0,result.size-12)],{type:'application/pdf'});
+ await assert.rejects(()=>pdf.verifyRaster(truncated,2),/Chiusura PDF/);
+ const damaged=new Uint8Array(await result.arrayBuffer());
+ const sourceBytes=Buffer.from(damaged);
+ const marker=sourceBytes.indexOf(jpg);
+ assert.ok(marker>=0);
+ damaged[marker+jpg.length-1]=0;
+ await assert.rejects(()=>pdf.verifyRaster(new Blob([damaged],{type:'application/pdf'}),2),/Immagine PDF troncata/);
  const bytes=Buffer.from(await result.arrayBuffer());
  assert.ok(bytes.subarray(0,8).toString('latin1').startsWith('%PDF-1.4'));
  assert.ok(bytes.toString('latin1').includes('/Count 2'),'PDF has exactly two pages');
