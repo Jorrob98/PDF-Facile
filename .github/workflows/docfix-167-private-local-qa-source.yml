@@ -1,0 +1,22 @@
+name: DocFix 1.9.67 - export public source for private local QA
+on:
+  push:
+    branches: [docfix-completamento-operativo-20261130]
+    paths:
+      - '.github/workflows/docfix-167-private-local-qa-source.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 61e12d59bbf09338c148d4ba81c018439f817644
+      - name: Export pinned source only
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-167-source-for-local-qa
+          path: docfix-build/
+          if-no-files-found: error
+          retention-days: 1
