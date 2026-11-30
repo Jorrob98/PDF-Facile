@@ -75,7 +75,64 @@
   str(`xref\n0 ${total}\n0000000000 65535 f \n`);
   for(let i=1;i<total;i++)str(`${String(offsets[i]).padStart(10,'0')} 00000 n \n`);
   str(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-  return new Blob(parts,{type:'application/pdf'});
+  const blob=new Blob(parts,{type:'application/pdf'});
+  await verifyRaster(blob,entries.length);
+  return blob;
+ }
+ // Reread the bytes rather than trusting MIME and size. Bounded slices
+ // avoid duplicating a potentially very large PDF in RAM.
+ async function verifyRaster(blob,pages){
+  validate(blob,pages);
+  if(pages>MAX_PAGES||blob.size>MAX_PDF_BYTES)throw Error('Dimensione PDF fuori limite');
+  const read=async(a,b)=>{
+   if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<a||b>blob.size||b-a>16384)
+    throw Error('Struttura PDF non valida');
+   return String.fromCharCode(...new Uint8Array(await blob.slice(a,b).arrayBuffer()));
+  };
+  if(!(await read(0,8)).startsWith('%PDF-1.4'))throw Error('Intestazione PDF non valida');
+  const tail=await read(Math.max(0,blob.size-16384),blob.size);
+  const end=tail.match(/startxref\n(\d+)\n%%EOF\n$/);
+  if(!end)throw Error('Chiusura PDF incompleta');
+  const xref=Number(end[1]),total=3+pages*3;
+  const table=(await read(xref,blob.size)).split('\n');
+  if(table[0]!=='xref'||table[1]!=='0 '+total||table[2]!=='0000000000 65535 f ')
+   throw Error('Indice PDF non valido');
+  const offsets=[0];
+  for(let i=1;i<total;i++){
+   const line=table[2+i],m=line?.match(/^(\d{10}) 00000 n $/);
+   if(!m)throw Error('Riferimento PDF mancante');
+   const p=Number(m[1]);
+   if(p<=offsets[i-1]||p>=xref)throw Error('Riferimento PDF fuori posizione');
+   offsets.push(p);
+   if(!(await read(p,Math.min(p+32,xref))).startsWith(i+' 0 obj\n'))
+    throw Error('Oggetto PDF mancante');
+  }
+  const root=await read(offsets[1],offsets[2]);
+  const pageTree=await read(offsets[2],offsets[3]);
+  const ids=Array.from({length:pages},(_,i)=>3+3*i);
+  if(!root.includes('/Type /Catalog /Pages 2 0 R')||
+   !pageTree.includes('/Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] /Count '+pages+' >>'))
+   throw Error('Numero di pagine PDF non corrispondente');
+  for(const id of ids){
+   const page=await read(offsets[id],offsets[id+1]);
+   const image=await read(offsets[id+1],Math.min(offsets[id+1]+512,offsets[id+2]));
+   const head=image.slice(0,image.indexOf('\nstream\n'));
+   const m=head.match(/\/Length (\d+) >>$/);
+   const length=Number(m?.[1]),begin=offsets[id+1]+head.length+8;
+   if(!page.includes('/Type /Page /Parent 2 0 R')||
+      !page.includes('/Contents '+(id+2)+' 0 R')||
+      !head.includes('/Subtype /Image')||!Number.isSafeInteger(length)||length<128||
+      begin+length+18!==offsets[id+2])
+    throw Error('Pagina o immagine PDF incompleta');
+   const first=await read(begin,begin+2),last=await read(begin+length-2,begin+length);
+   if(first.charCodeAt(0)!==255||first.charCodeAt(1)!==216||
+      last.charCodeAt(0)!==255||last.charCodeAt(1)!==217||
+      await read(begin+length,offsets[id+2])!=='\nendstream\nendobj\n')
+    throw Error('Immagine PDF troncata');
+   const command=await read(offsets[id+2],id+3<total?offsets[id+3]:xref);
+   if(!command.includes(' Do Q\nendstream\nendobj\n'))throw Error('Contenuto pagina PDF mancante');
+  }
+  return blob;
  }
  function validate(blob,pages){if(!(blob instanceof Blob)||blob.size<250||blob.type!=='application/pdf'||!Number.isInteger(pages)||pages<1)throw Error('PDF non valido: esportazione interrotta');return blob}
  function filename(entries){
@@ -87,5 +144,5 @@
   const raw=sources[0].replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[\\/:*?"<>|\x00-\x1F\x7F]/g,' ').replace(/\s+/g,' ').trim().replace(/^[.\s-]+/,'').slice(0,72)||'documento';
   return `${raw}-docfix.pdf`;
  }
- window.DocFixGroup5=Object.freeze({create,layout,validate,filename,jpegInfo,version:'5.2-jpeg-header-validation'});
+ window.DocFixGroup5=Object.freeze({create,layout,validate,verifyRaster,filename,jpegInfo,version:'5.3-raster-structure-validation'});
 })();
