@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=f=>fs.readFileSync(path.join(__dirname,'app',f),'utf8');
+const src=read('ocr-max.js');
+const start=src.indexOf('function classifyDocument('),end=src.indexOf('function labeledFields(',start);
+assert.ok(start>0&&end>start);
+const classify=new Function(src.slice(start,end)+';return classifyDocument;')();
+const fixtures=[
+ ['CARTA DI IDENTITÀ\nCOGNOME ROSSI\nNOME MARIO',.95,'cie','fronte'],
+ ['PATENTE DI GUIDA\n4A 4B',.92,'licence','fronte'],
+ ['10 11 12 AM A1 A2 B1 BE C1',.92,'licence','retro'],
+ ['TESSERA SANITARIA\nCODICE FISCALE',.90,'cf','fronte'],
+ ['TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',.90,'cf','retro'],
+ ['CODICE FISCALE',.99,null,null],
+ ['PATENTE DI GUIDA\nCARTA DI IDENTITÀ',.98,null,null],
+ ['TESSERA SANITARIA\nCODICE FISCALE',.3,null,null]
+];
+for(const [text,confidence,type,side] of fixtures){
+ const r=classify(text,confidence);
+ assert.equal(r.type,type);assert.equal(r.side,side);
+}
+assert.ok(src.includes('const st={google:{configured:false},azure:{configured:false}};'),'automatic OCR must stay local');
+const html=read('index.html');
+assert.ok(html.includes('sourcePageIndex:i-1'),'distinct PDF page identity');
+assert.ok(html.includes('const sourceKey=e.original;'),'deduplicate only same original canvas');
+assert.ok(html.includes('reloaded.getPageCount()!==entries.length'),'verify actual serialized vector page count');
+const edges=read('docfix-wood-physical-edges.js');
+assert.ok(edges.includes('contourSeed(rgba,w,h,rough)')&&edges.includes('orientedRetry:true'));
+assert.ok(edges.includes('retry?.physicallyVerified===true'),'retry may never bypass final safety gate');
+assert.ok(edges.includes('cornersSupported&&continuousSides&&visibleMaterialAtCorners&&orientationAgreement'),'all physical gates retained');
+assert.ok(read('group5-export.js').includes('await verifyRaster(blob,entries.length)'));
+console.log('PASS: 8 local OCR semantic fixtures, offline settings, PDF and geometric retry source contracts');
