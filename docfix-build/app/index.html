@@ -2152,7 +2152,7 @@ async function makeImageEntries(file,index,total=1,meta={}){
      return [{kind:'raster',original,...fixed,source:file.name,title:file.name,
       sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,
       batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,
-      twoUp:false,threeUp:false,visualProvisional:true}];
+      twoUp:false,threeUp:false,visualProvisional:!audited}];
     }
    }
   }
@@ -2497,7 +2497,7 @@ async function makePdfEntries(file,idx,token){if(window.DocFixPDFGuard)await win
  // pipeline as a standalone image. Prior versions rotated the page while
  // reusing quadrilateral coordinates from the unrotated raster.
  const fixed=await normalizeRaster(raw);
- results.push({kind:'raster',original:raw,...fixed,source:file.name,title:file.name+' · pagina '+i,sourceIndex:idx});
+ results.push({kind:'raster',original:raw,...fixed,source:file.name,title:file.name+' · pagina '+i,sourceIndex:idx,sourcePageIndex:i-1});
  }
  if(i%3===0)await wait();}
  return results}finally{await job.destroy?.()}}
@@ -3160,7 +3160,14 @@ async function exportPdf(){
      }
      progress(++i,entries.length);if(i%2===0)await wait();
     }
+    if(doc.getPageCount()!==entries.length)throw Error('Numero di pagine non corrispondente prima del salvataggio');
     const bytes=await doc.save({useObjectStreams:true});
+    // Reopen the actual serialized bytes. Do not silently drop a page
+    // because of vector import or a malformed source object.
+    const reloaded=await deadline(lib.PDFDocument.load(bytes,{ignoreEncryption:false}),20000);
+    if(reloaded.getPageCount()!==entries.length||
+       reloaded.getPages().some(p=>!Number.isFinite(p.getWidth())||!Number.isFinite(p.getHeight())||p.getWidth()<=0||p.getHeight()<=0))
+      throw Error('Verifica del PDF vettoriale non superata');
     blob=new Blob([bytes],{type:'application/pdf'});
     window.DocFixGroup5.validate(blob,entries.length);
    }catch(err){
