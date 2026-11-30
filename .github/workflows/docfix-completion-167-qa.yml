@@ -1,0 +1,104 @@
+name: DocFix 1.9.67 - completion gate / 10,000 synthetic scenes
+on:
+  push:
+    branches: [docfix-completamento-operativo-20261130]
+    paths:
+      - '.github/workflows/docfix-completion-167-qa.yml'
+      - 'docfix-build/QA_167_RUN'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check previous 600-case regressions, corner safety, and PDF fidelity
+        working-directory: docfix-build
+        run: |
+          set -euo pipefail
+          node --check main.js
+          node --check preload.js
+          node --check app/ocr-max.js
+          node --check app/group5-export.js
+          node --check app/docfix-wood-single.js
+          node --check app/docfix-wood-physical-edges.js
+          node qa-electron-inline-syntax.cjs
+          node qa-completion-167.cjs
+          node qa-export-safety.cjs
+          node qa-collaudo-pdf-162.cjs
+          node qa-photo-pair-crop.cjs
+          node qa-pair-proof.cjs
+          node qa-simple-ui-and-four-card-order-159.cjs
+          node qa-single-updater.cjs
+          node qa-unico-aggiornamento-162.cjs
+          node qa-updater-ipc-clone-157.cjs
+          node qa-edge-corner-165.cjs
+          node qa-wood-four-physical-164.cjs
+          node qa-single-wood-163.cjs
+          node qa-safe-pdf-163.cjs
+          node qa-pdf-image-integrity-165.cjs
+  stress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Stress real shipped JavaScript border detectors (500 scenes)
+        working-directory: docfix-build
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check qa-stress-10000.cjs
+          timeout 900s node qa-stress-10000.cjs ${{ matrix.shard }} | tee stress-shard-${{ matrix.shard }}.log
+      - name: Upload results for each shard, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-10000-shard-${{ matrix.shard }}
+          path: |
+            docfix-build/stress-10000-shard-${{ matrix.shard }}.json
+            docfix-build/stress-shard-${{ matrix.shard }}.log
+          if-no-files-found: warn
+          retention-days: 14
+  aggregate:
+    needs: [stress, regression]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all independent shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: stress-10000-shard-*
+          path: docfix-build/stress-10k-shards
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Strictly verify every scene, aggregate counts and generate audit report
+        working-directory: docfix-build
+        run: |
+          set -euo pipefail
+          node qa-stress-10000-aggregate.cjs
+          node -e "const r=require('./STRESS_10000_RESULTS.json'); if(r.auto<=2078) throw Error('Autonomy did not improve over the previous 10k run'); console.log('AUTONOMY IMPROVED',r.auto,'/ 10000');"
+      - name: Publish final aggregate stress report, even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DocFix-10000-aggregate-report
+          path: |
+            docfix-build/STRESS_10000_RESULTS.json
+            docfix-build/STRESS_10000_RESULTS.md
+          if-no-files-found: warn
+          retention-days: 30
