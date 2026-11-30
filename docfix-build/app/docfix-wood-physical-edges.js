@@ -57,7 +57,7 @@
   const x=(v.a*h.b+v.b)/denominator;
   return {x,y:h.a*x+h.b};
  }
- function inspectRGBA(rgba,w,h,rough,{allowAuto=true,source=null}={}){
+ function inspectRGBA(rgba,w,h,rough,{allowAuto=true,source=null,orientedRetry=false}={}){
   if(!rgba||rgba.length<w*h*4||w<220||h<220||!Array.isArray(rough)||
     rough.length!==4||rough.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return null;
   const rx=rough.map(p=>p.x*w),ry=rough.map(p=>p.y*h);
@@ -86,15 +86,27 @@
    {name:'bottom',vertical:false,rough:y1,start:x0,length:bw,search:clamp(bh*.065,9,43),out:1,in:-1},
    {name:'left',vertical:true,rough:x0,start:y0,length:bh,search:clamp(bw*.060,9,43),out:-1,in:1}
   ];
+  // Retry uses sloping seed lines instead of the bounding rectangle.
+  // All material, corner and independent-audit gates remain.
+  const seeded=orientedRetry?[
+   [0,1],[1,2],[3,2],[0,3]
+  ].map(([i,j])=>({x1:rx[i],y1:ry[i],x2:rx[j],y2:ry[j]})):null;
   const fitted={};
-  for(const side of sided){
+  for(const [sideIndex,side] of sided.entries()){
    const samples=[];
    const begin=side.start+side.length*.14,end=side.start+side.length*.86;
    const stride=clamp(Math.round(side.length/105),2,7);
    for(let t=Math.round(begin);t<=end;t+=stride){
     let best=null;
-    const start=Math.max(12,Math.floor(side.rough-side.search));
-    const stop=Math.min((side.vertical?w:h)-13,Math.ceil(side.rough+side.search));
+    let expected=side.rough;
+    if(seeded){
+     const e=seeded[sideIndex];
+     const t0=side.vertical?e.y1:e.x1,t1=side.vertical?e.y2:e.x2;
+     const p0=side.vertical?e.x1:e.y1,p1=side.vertical?e.x2:e.y2;
+     if(Math.abs(t1-t0)>20)expected=p0+(p1-p0)*(t-t0)/(t1-t0);
+    }
+    const start=Math.max(12,Math.floor(expected-side.search));
+    const stop=Math.min((side.vertical?w:h)-13,Math.ceil(expected+side.search));
     for(let p=start;p<=stop;p++){
      const x=side.vertical?p:t,y=side.vertical?t:p;
      const outside=colorAverage(side.vertical,x,y,side.out,false);
@@ -105,7 +117,7 @@
      const nearGradient=innerNear-outerNear;
      if(nearGradient<.30)continue;
      const score=nearGradient*.72+(inside-outside)*.28-
-      Math.abs(p-side.rough)*.004;
+      Math.abs(p-expected)*.004;
      if(!best||score>best.score)
       best={pos:p,t,score,contrast:inside-outside,nearGradient};
     }
@@ -307,9 +319,27 @@
    if(!g)return null;
    g.drawImage(source,0,0,source.width,source.height,0,0,w,h);
    const rgba=g.getImageData(0,0,w,h).data;
-   return inspectRGBA(rgba,w,h,rough,{source});
+   const first=inspectRGBA(rgba,w,h,rough,{source});
+   if(first?.physicallyVerified===true)return first;
+   // Gradient detector proposes a perspective-aware seed. Never approve
+   // on its evidence alone: rerun all guards on original pixels.
+   let seed=null;
+   try{
+    const proposal=window.DocFixQuadAudit?.inspectRGBA?.(rgba,w,h,
+      first?.quad||rough,{format:'card'});
+    if(proposal?.verified===true&&proposal?.support?.sidesOk===4)
+     seed=proposal.quad;
+   }catch(error){console.warn('DocFix: second edge proposal unavailable',error);}
+   if(!Array.isArray(seed)||seed.length!==4)return first;
+   const retry=inspectRGBA(rgba,w,h,seed,{source,orientedRetry:true});
+   if(retry?.physicallyVerified===true){
+    retry.method+=' · secondo passaggio orientato';
+    retry.diagnostic.retry=true;
+    return retry;
+   }
+   return first||retry;
   }catch(error){console.warn('DocFix: rifinitura quattro bordi sul legno non disponibile',error);return null;}
   finally{c.width=1;c.height=1;}
  }
- window.DocFixWoodPhysicalEdges=Object.freeze({refine,inspectRGBA,version:'1.9.64-original-four-sided'});
+ window.DocFixWoodPhysicalEdges=Object.freeze({refine,inspectRGBA,version:'1.9.67-two-pass-candidate'});
 })();
