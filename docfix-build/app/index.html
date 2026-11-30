@@ -3183,8 +3183,8 @@ async function exportPdf(){
 }
 // When borders have NOT been confirmed, the only safe direct PDF is the
  // FULL source photo. Never export the provisional crop or an invented
- // second page. One original raster file = one PDF page; vector pages are
- // preserved as rendered pages. Collaudo comparisons remain in Opzioni PDF.
+ // second page. One original raster canvas = one PDF page; distinct pages in a scanned
+ // PDF retain their own originals. Vector pages use their unmodified rendering. Collaudo comparisons remain in Opzioni PDF.
  async function exportOriginalsSafely(){
   if(busy||exporting||emergencyExporting||pending.length||!entries.length)return;
   if(!entries.some(e=>e.manualPending===true)){await exportPdf();return;}
@@ -3196,17 +3196,19 @@ async function exportPdf(){
      status('Non posso salvare senza tagli: manca una fotografia originale.');
      return;
     }
-    const sourceKey=e.sourceIndex??e.source??i;
+    // One scanned PDF can produce several distinct original canvases with
+    // the same sourceIndex. Deduplicate only previews of the SAME canvas.
+    const sourceKey=e.original;
     if(seen.has(sourceKey))continue;
     seen.add(sourceKey);
     pages.push({...e,processed:e.original,cropped:false,manualPending:false,
      cropVerified:undefined,kind:'raster'});
    }else{
-    if(!e.processed?.width||!e.processed?.height){
-     status('Non posso salvare: una pagina non è ancora disponibile.');
+    if(!e.original?.width||!e.original?.height){
+     status('Non posso salvare: manca una pagina PDF originale.');
      return;
     }
-    pages.push({...e,processed:e.processed,manualPending:false,kind:'raster'});
+    pages.push({...e,processed:e.original,cropped:false,manualPending:false,kind:'raster'});
    }
   }
   if(!pages.length){
