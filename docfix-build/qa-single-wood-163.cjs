@@ -50,7 +50,7 @@ const side=photo(800,430);card(side,70,125,368,316);card(side,432,125,730,316);
 assert.equal(detect(side),null,'2 adjacent documents must NOT be declared one');
 assert.equal(detect(card(photo(300,400,false),20,110,280,272)),null,'gray desk needs another detector');
 assert.ok(html.indexOf('window.DocFixWoodSingle?.detect?.(original)')<html.indexOf('window.DocFixThreeUp?.detect?.(original)'),'single-card guard must run BEFORE splitters');
-assert.ok(html.includes("splitCount:1,\n      twoUp:false,threeUp:false,visualProvisional:true"),'single candidate creates one page');
+assert.ok(html.includes("splitCount:1,\n      twoUp:false,threeUp:false,visualProvisional:!audited"),'single candidate creates one page');
 assert.ok(!review.includes("document.querySelector('#workspace .review-row')"),'incorrect top download control removed');
 assert.ok(review.includes("document.querySelector('#workspace .advanced-options')"),'optional diagnostic download stays in PDF options');
 assert.ok(main.includes('out.singleCardWood='),'real Electron self-test includes detector');
