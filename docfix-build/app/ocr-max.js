@@ -93,6 +93,34 @@ function signals(text){
  const mrz=String(text||'').toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(x=>/^[A-Z0-9<]{28,44}$/.test(x));
  return {cfs:[...new Set(cfs)],vins:[...new Set(vins)],plates:[...new Set(plates)],dates:[...new Set(dates)],mrz:[...new Set(mrz)]};
 }
+// Semantic labels are informational; never change crop, page count or order.
+function classifyDocument(text,confidence=0){
+ const unknown={type:null,side:null,label:'Documento non identificato'};
+ if(confidence<.60)return unknown;
+ const up=String(text||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const flat=up.replace(/\s+/g,' ');
+ const cie=/\bCARTA\s+(?:DI\s+)?IDENTITA\b|\bIDENTITY\s+CARD\b/.test(flat);
+ const licence=/\bPATENTE\s+DI\s+GUIDA\b|\bDRIVING\s+LICEN[CS]E\b/.test(flat);
+ const health=/\bTESSERA\s+SANITARIA\b|\bTESSERA\s+(?:DEL\s+)?CODICE\s+FISCALE\b/.test(flat);
+ const ehic=/\bTESSERA\s+EUROPEA\s+DI\s+ASSICURAZIONE\s+MALATTIA\b|\bEUROPEAN\s+HEALTH\s+INSURANCE\s+CARD\b/.test(flat);
+ const mrz=up.split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(x=>/^[A-Z0-9<]{30}$/.test(x)&&x.includes('<'));
+ const italianId=mrz.some(x=>/^(?:ID|I<|C<)ITA/.test(x))&&mrz.length>=3;
+ const categories=new Set(flat.match(/\b(?:AM|A1|A2|B1|BE|C1|CE|D1|DE|C1E|D1E)\b/g)||[]);
+ const licenceTable=categories.size>=4&&/\b10\b/.test(flat)&&/\b11\b/.test(flat)&&/\b12\b/.test(flat);
+ const personFields=/\bCOGNOME\b|\bSURNAME\b/.test(flat)&&/\bNOME\b|\bGIVEN\s+NAMES?\b/.test(flat);
+ const cfField=/\bCODICE\s+FISCALE\b|\bFISCAL\s+CODE\b/.test(flat);
+ const hits=[cie||italianId,licence||licenceTable,health||ehic].filter(Boolean).length;
+ if(hits!==1)return unknown;
+ const make=(type,side,label)=>({type,side,label:label+(side?' · '+side:' · lato da verificare')});
+ if(cie||italianId){
+  // A TD1 Italian MRZ without a CIE title is a possible ID document,
+  // not proof of the exact document type.
+  if(italianId&&!cie)return make('id-td1','retro','Documento ID italiano (MRZ)');
+  return make('cie',italianId?'retro':personFields?'fronte':null,'Carta d’identità');
+ }
+ if(licence||licenceTable)return make('licence',licenceTable?'retro':personFields||/\b4A\b|\b4B\b/.test(flat)?'fronte':null,'Patente');
+ return make('cf',ehic?'retro':health&&cfField?'fronte':null,'Tessera sanitaria / CF');
+}
 function labeledFields(text){
  const lines=String(text||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
  const specs=[
@@ -213,6 +241,7 @@ async function analyzeEntry(entry,force=false){
  if(!entry?.processed||host()?.indexOf?.(entry)<0)return;
  if(entry.embeddedText&&entry.embeddedText.length>=20&&!force){
   entry.ocrResult={text:entry.embeddedText,confidence:.995,score:.995,provider:'pdf-text',signals:signals(entry.embeddedText),candidates:[{provider:'pdf-text',text:entry.embeddedText,confidence:.995}],errors:[],localPasses:[]};
+  entry.ocrResult.documentHint=classifyDocument(entry.embeddedText,.995);
   entry.ocrState='ready';repaint();return;
  }
  if(entry.ocrState==='working')return;
@@ -222,7 +251,10 @@ async function analyzeEntry(entry,force=false){
  const current=()=>host()?.indexOf?.(entry)>=0&&(entry.ocrRevision||0)===revision;
  let local=null;
  try{
-  local=await localMultiPass(entry.processed);const st=cloudStatus||await getCloudStatus();
+  local=await localMultiPass(entry.processed);
+  // 1.9.67 is offline-only for document processing: retained cloud keys
+  // are not used automatically, even if configured by an older version.
+  const st={google:{configured:false},azure:{configured:false}};
   if(!current())return;
   let final={provider:'tesseract',text:local.best.text,confidence:clamp(local.best.confidence/100,0,1),score:local.best.score,signals:signals(local.best.text)};
   let candidates=[final],errors=[];
@@ -249,6 +281,7 @@ async function analyzeEntry(entry,force=false){
    signals:final.signals||signals(final.text),
    structuredFields:mergeDisplayFields(final.structuredFields||[],labeledFields(final.text)),
    candidates,errors,
+   documentHint:classifyDocument(final.text,clamp(Number(final.confidence)||0,0,1)),
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
@@ -303,7 +336,8 @@ function decorate(entries){
   if(e.ocrState==='working')b.textContent='OCR MAX · lettura approfondita in corso…';
   else if(e.ocrState==='ready'){
    const pct=Math.round((e.ocrResult?.confidence||0)*100),prov=providerLabel(e.ocrResult?.provider);
-   b.textContent='OCR MAX · '+prov+(pct?' · '+pct+'%':'')+' · apri testo';
+   const hint=e.ocrResult?.documentHint;
+   b.textContent=(hint?.type?hint.label+' · ':'')+'OCR MAX · '+prov+(pct?' · '+pct+'%':'')+' · apri testo';
   }else if(e.ocrState==='bad')b.textContent='OCR MAX · da riprovare'+(e.ocrError?' · '+e.ocrError:'');
   else b.textContent='OCR MAX · in attesa';
   b.onclick=()=>e.ocrResult?openResult(e):enqueue(e,true);
@@ -347,7 +381,7 @@ async function openSettings(){
   const st=await getCloudStatus();
   const wrap=modal(`
    <h3>OCR MAX 1.9.30</h3>
-   <p>Tesseract italiano+inglese lavora sempre. Google Vision EU è il motore cloud principale; Azure Read interviene automaticamente sui casi dubbi.</p>
+   <p>Tesseract italiano+inglese lavora in locale. In questa versione l’elaborazione cloud è disattivata: le configurazioni precedenti restano disponibili, ma nessuna immagine viene inviata ai provider.</p>
    <div class="ocr-provider"><strong>Google Vision EU <span class="${st.google?.configured?'ocr-ok':'ocr-off'}">${st.google?.configured?'Configurato ✓':'Da configurare'}</span></strong>
     <div class="ocr-grid" style="margin-top:12px">
      <div class="ocr-field"><label>Project ID Google Cloud</label><input class="g-project" autocomplete="off" value="${escapeHtml(st.google?.projectId||'')}"></div>
@@ -360,7 +394,7 @@ async function openSettings(){
      <div class="ocr-field wide"><label>Azure key</label><input class="a-key" type="password" autocomplete="new-password" placeholder="${st.azure?.configured?'Salvata · lascia vuoto per mantenerla':'Inserisci chiave'}"></div>
     </div>
    </div>
-   <p>Le chiavi vengono cifrate da Windows sul PC. Quando OCR MAX Cloud è attivo, l’immagine della pagina viene inviata ai provider configurati esclusivamente per il riconoscimento OCR.</p>
+   <p>Le chiavi configurate vengono conservate sul PC per compatibilità con le versioni precedenti. In DocFix 1.9.67 non vengono usate per riconoscere i documenti.</p>
    <div class="ocr-actions"><button class="danger clear-g">Rimuovi Google</button><button class="danger clear-a">Rimuovi Azure</button><button class="secondary close">Annulla</button><button class="primary save">Salva OCR MAX</button></div>
   `);
   wrap.dataset.locked='1';
@@ -385,8 +419,8 @@ async function refreshHeader(){
  let b=document.getElementById('docfix-ocr-max-button');
  if(!b){b=document.createElement('button');b.id='docfix-ocr-max-button';b.className='ocr-max-button';b.type='button';b.onclick=openSettings;tools.insertBefore(b,tools.firstChild);}
  const st=cloudStatus||await getCloudStatus().catch(()=>null);
- const cloud=st?.google?.configured||st?.azure?.configured;b.classList.toggle('active',Boolean(cloud));
- b.textContent=cloud?'OCR MAX · CLOUD':'OCR MAX · LOCALE';
+ b.classList.toggle('active',false);
+ b.textContent='OCR MAX · LOCALE';
  b.title='Configura OCR MAX';
 }
 
@@ -395,5 +429,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument});
 })();
