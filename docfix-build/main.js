@@ -38,7 +38,7 @@ function requiredEngineFiles(){
   return [
     'vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdf-lib/pdf-lib.min.js',
     'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tessdata/eng.traineddata.gz','vendor/tessdata/ita.traineddata.gz',
-    'docfix-neural-edges.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
+    'docfix-neural-edges.js','docfix-vision-supervisor.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
   ];
 }
 function validateStartupBundle(){
@@ -249,6 +249,16 @@ async function runSelfTest(){
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
+        {
+         const q=(x,y,w,h)=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
+         const a=q(.15,.25,.65,.36),b=q(.151,.25,.65,.36);
+         const evidence=quad=>({verified:true,quad,support:{sidesOk:4,coverage:[.91,.92,.89,.92],strength:65}});
+         const choose=window.DocFixVisionSupervisor.choose;
+         const accepted=choose(a,b,evidence(a),evidence(b),1000,1000);
+         out.visionSupervisor=!!accepted&&accepted.needsReview===true&&accepted.physicallyVerified===false&&
+          !choose(a,b,null,evidence(b),1000,1000)&&!choose(a,q(.4,.1,.2,.1),evidence(a),evidence(b),1000,1000)&&
+          !choose(a,b,evidence(a),evidence(q(.18,.25,.65,.36)),1000,1000)&&!choose(q(0,.2,.7,.4),b,evidence(a),evidence(b),1000,1000);
+        }
         {
          // Anonymous synthetic geometry, no personal document pixels.
          const make=left=>{
