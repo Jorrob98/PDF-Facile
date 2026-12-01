@@ -116,7 +116,7 @@ function analyzeRGBA(data,w,h){
  if(!pair.every(c=>c.physicallyVerified===true)){
   const top=Math.max(a.box.y0,b.box.y0),bottom=Math.min(a.box.y1,b.box.y1),height=bottom-top;
   if(height<h*.25)return null;
-  const radius=Math.max(2,Math.round(w*.024)),reach=Math.max(8,Math.round(w*.065));
+  const radius=Math.max(2,Math.round(w*.024)),reach=Math.max(8,Math.round(w*.13));
   let support=0,streak=0,longest=0;const votes=[];
   for(let j=0;j<35;j++){
    const y=Math.round(top+height*(.13+.74*j/34));let best=null;
