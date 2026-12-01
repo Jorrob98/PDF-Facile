@@ -171,6 +171,15 @@ async function runSelfTest(){
         pdfjs.GlobalWorkerOptions.workerSrc='./vendor/pdfjs/pdf.worker.min.mjs';
         const doc=await pdfjs.getDocument({data:pdfBytes}).promise;
         out.pdfjs=doc.numPages===1;await doc.destroy();
+        out.pdfVisual=await window.DocFixPDFVisualQA.verifyRasterVisual(blob,[{processed:c}],'document');
+        const wrong=document.createElement('canvas');wrong.width=c.width;wrong.height=c.height;
+        const wg=wrong.getContext('2d');wg.fillStyle='#132e54';wg.fillRect(0,0,wrong.width,wrong.height);
+        try{await window.DocFixPDFVisualQA.verifyRasterVisual(blob,[{processed:wrong}],'document');out.pdfVisualWrongRejected=false;}
+        catch(error){out.pdfVisualWrongRejected=String(error?.message||error).includes('verifica visiva non superata');}
+        wrong.width=wrong.height=1;
+        const a4=await window.DocFixGroup5.create([{processed:c,source:'selftest.png'}],{mode:'a4',encodeJPEG:(canvas)=>window.DocFixGroup3.encodeJPEG(canvas,'high')});
+        out.pdfVisualA4=await window.DocFixPDFVisualQA.verifyRasterVisual(a4,[{processed:c}],'a4');
+
         if(!window.PDFLib){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='./vendor/pdf-lib/pdf-lib.min.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});}
         out.pdflib=!!window.PDFLib?.PDFDocument;
         const abs=p=>new URL(p,location.href).toString();
