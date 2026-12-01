@@ -20,6 +20,14 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+      - name: Keep source line endings identical to Linux QA
+        shell: pwsh
+        working-directory: .
+        run: |
+          git config core.autocrlf false
+          git checkout-index --force --all
+          node -e "const fs=require('fs');const s=fs.readFileSync('docfix-build/app/index.html','utf8');if(s.includes('\r\n'))process.exit(1);"
+          if($LASTEXITCODE -ne 0){throw 'Source line endings differ from checked-in LF source'}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
