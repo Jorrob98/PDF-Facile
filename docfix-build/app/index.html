@@ -905,7 +905,7 @@ window.DocFixScanner={detect,detectDocument,detectPreciseBlueCard,detectCentered
  function explain(e){const s=String(e?.message||e||'Errore PDF');if(/encrypted|encrypt|password/i.test(s))return 'Il PDF è cifrato o richiede una password: la modifica non è supportata in sicurezza.';if(/invalid pdf|missing pdf|bad xref|invalid object|corrupt|truncated|end.of.file/i.test(s))return 'PDF illeggibile o danneggiato: prova una copia originale integra.';return s}
  window.DocFixPDFGuard=Object.freeze({inspect,readable,editable,allEditable,explain});
 })();
-</script><script></script><script src="./group1-safe-crop.js"></script><script src="./card-physical-edges.js"></script><script src="./card-quad-audit.js"></script><script src="./document-page-guard.js"></script><script src="./card-onepass.js"></script><script src="./card-sideways-pair.js"></script><script src="./card-pair-proof.js"></script><script src="./card-photo-pair.js"></script><script src="./card-stacked-blue-pair.js"></script><script src="./card-guided-split.js"></script><script src="./card-precision-editor.js"></script><script src="./card-auto-quad-consensus.js"></script><script src="./docfix-projected-edges.js"></script><script src="./docfix-neural-edges.js"></script><script src="./docfix-single-card-evidence.js"></script><script src="./docfix-neutral-single.js"></script><script src="./docfix-wood-single.js"></script><script src="./docfix-wood-physical-edges.js"></script><script src="./docfix-paper-pair.js"></script><script src="./docfix-four-card-order.js"></script><script src="./card-touching-pair.js"></script><script src="./card-independent-projection.js"></script><script src="./card-blue-orientation.js"></script><script src="./card-texture-crop.js"></script><script src="./card-threeup.js"></script><script src="./card-threeup-polish.js"></script><script src="./card-licence-guard.js"></script><script src="./card-over-paper.js"></script><script src="./card-licence-rear.js"></script><script src="./card-licence-finish.js"></script><script src="./docfix-visual-card.js"></script><script src="./docfix-texture-card.js"></script><script src="./docfix-card-deskew.js"></script><script src="./docfix-fine-deskew.js"></script><script src="./group2-orientation.js"></script><script>/* DocFix Auto — local-only document normalizer. Based on DocFix v39 scanner.
+</script><script></script><script src="./group1-safe-crop.js"></script><script src="./card-physical-edges.js"></script><script src="./card-quad-audit.js"></script><script src="./document-page-guard.js"></script><script src="./card-onepass.js"></script><script src="./card-sideways-pair.js"></script><script src="./card-pair-proof.js"></script><script src="./card-photo-pair.js"></script><script src="./card-stacked-blue-pair.js"></script><script src="./card-guided-split.js"></script><script src="./card-precision-editor.js"></script><script src="./card-auto-quad-consensus.js"></script><script src="./docfix-projected-edges.js"></script><script src="./docfix-neural-edges.js"></script><script src="./docfix-single-card-evidence.js"></script><script src="./docfix-neutral-single.js"></script><script src="./docfix-wood-single.js"></script><script src="./docfix-wood-physical-edges.js"></script><script src="./docfix-opencv-geometry.js"></script><script src="./docfix-paper-pair.js"></script><script src="./docfix-four-card-order.js"></script><script src="./card-touching-pair.js"></script><script src="./card-independent-projection.js"></script><script src="./card-blue-orientation.js"></script><script src="./card-texture-crop.js"></script><script src="./card-threeup.js"></script><script src="./card-threeup-polish.js"></script><script src="./card-licence-guard.js"></script><script src="./card-over-paper.js"></script><script src="./card-licence-rear.js"></script><script src="./card-licence-finish.js"></script><script src="./docfix-visual-card.js"></script><script src="./docfix-texture-card.js"></script><script src="./docfix-card-deskew.js"></script><script src="./docfix-fine-deskew.js"></script><script src="./group2-orientation.js"></script><script>/* DocFix Auto — local-only document normalizer. Based on DocFix v39 scanner.
    Conservative edits: uncertain geometry/orientation is surfaced, never silently guessed. */
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
@@ -2461,6 +2461,39 @@ async function makeImageEntries(file,index,total=1,meta={}){
    batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,
    twoUp:false,contactGroup:true}];
  }
+ // Generic OpenCV route only when specialized routes have not returned a
+ // trustworthy split. Preserve existing behavior for explicit page mode.
+ // Candidates are always provisional and count must agree across independent
+ // contour families. Do not manufacture a page or approve a new crop.
+ if(mode!=='page'&&cropMode()==='smart'&&!uncertainPair){
+  let proposals=[];
+  try{proposals=await window.DocFixOpenCV?.detect?.(original)||[];}
+  catch(error){console.warn('DocFix: rilevatore generale non disponibile',error);}
+  if(proposals.length>=1&&proposals.length<=4&&
+     proposals.every(p=>window.DocFixScanner.validQuad(p.quad)&&p.methods?.length>=2)){
+   const out=[];
+   try{
+    for(let i=0;i<proposals.length;i++){
+     const card=proposals[i],q=card.quad;
+     const processed=window.DocFixScanner.process(original,
+      {crop:true,quad:q,rotation:0,filter:'original',strength:0},4200);
+     if(!processed||processed.width<64||processed.height<64)throw Error('Ritaglio non valido');
+     out.push({kind:'raster',original,processed,rotation:0,review:true,
+      manualPending:true,cropVerified:false,visualProvisional:true,geometryReview:true,
+      orientationReview:true,qualityReview:false,qualityIssues:[],qualityMetrics:null,
+      cropped:false,sourceQuad:q,how:'OpenCV locale: '+card.methods.join(' + ')+' · verifica i quattro bordi',
+      source:file.name,title:file.name+(proposals.length>1?' · tessera '+(i+1):''),
+      sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,
+      batchSize:meta.batchSize??1,splitSlot:i,splitCount:proposals.length,
+      twoUp:false,threeUp:false,opencvProvisional:true});
+    }
+    return out;
+   }catch(error){
+    for(const e of out)if(e.processed!==original){e.processed.width=1;e.processed.height=1;}
+    console.warn('DocFix: proposta OpenCV abbandonata, originale intatto',error);
+   }
+  }
+ }
  // Do not let single-card normalization crop away a second card after an
  // uncertain two-card hypothesis. Keep the entire source for manual recovery.
  const fixed=uncertainPair?{
@@ -2475,6 +2508,7 @@ async function makeImageEntries(file,index,total=1,meta={}){
  return [{kind:'raster',original,...fixed,source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false}];
 }
 window.DocFixDesktopDiagnostics=Object.freeze({
+ makeImageEntries,
  multiCardCandidates,stackedCardCandidatesByGap,stackedCardCandidatesRecovery,chooseMultiCardMode,
  pairedFourCards,regroupTwoFileFourCards,regroupLatestTwoUpSources,planSixCardOrder,regroupSixCards,manualOrderState:()=>manuallyOrdered,
  twoByTwoCandidateMeta,twoByTwoState,threeByTwoState,rebuildSourceAsTwoUp,
