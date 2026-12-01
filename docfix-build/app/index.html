@@ -2301,7 +2301,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
     const quality=qualityAudit(processed,q);
     return [{kind:'raster',original,processed,rotation:0,review:true,manualPending:true,cropVerified:false,
      geometryReview:true,orientationReview:true,qualityReview:quality.review,qualityIssues:quality.issues,qualityMetrics:quality.metrics,
-     cropped:false,sourceQuad:q,singleNearFrameProtected:true,frameContact:one.frameContact,
+     cropped:false,sourceQuad:q,singleNearFrameProtected:true,visualProvisional:true,frameContact:one.frameContact,
      how:'Una tessera continua vicino al margine · '+(one.frameContact?'bordo a contatto con la foto, verifica il documento completo':'quattro bordi proposti, verifica gli angoli'),
      source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,
      batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false,threeUp:false}];
@@ -3004,7 +3004,13 @@ function reverseFileOrder(){
  lastPdfSize=null;repaint();status(entries.length===4&&entries.every(e=>e.pairLabel)?'Fronte e retro scambiati. Le 4 tessere sono state riordinate.':'Ordine dei file invertito. Il PDF seguirà questo ordine.');
 }
 $('reverse-files').onclick=reverseFileOrder;
-window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:()=>repaint(),isBusy:()=>busy||processing||exporting});
+function confirmPermitOrientation(entry,expected,replacement,angle){
+ if(busy||processing||exporting||emergencyExporting||!$('editor').hidden||!entries.includes(entry)||!entry.singleNearFrameProtected||!entry.manualPending||!entry.orientationReview||entry.processed!==expected||![0,180].includes(angle))return false;
+ if(angle===180){entry.processed=replacement;entry.rotation=(entry.rotation+180)%360;lastPdfSize=null;}
+ entry.orientationReview=false;entry.review=Boolean(entry.geometryReview||entry.qualityReview||entry.manualPending);
+ entry.how+=' · Verso verificato dal testo del permesso';repaint();return true;
+}
+window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:()=>repaint(),isBusy:()=>busy||processing||exporting,confirmPermitOrientation});
 // The *only* editing panel, hidden until someone explicitly requests it.
 let editIndex=-1,editRotation=0,editQuad=null,editSource=null;
 // Rotate a selection with the photo, preserving its four physical corners.
