@@ -9,3 +9,5 @@
 2026-12-01: permit near-frame geometry, physical sideways separation, MRZ/identifier/orientation regressions.
 
 2026-12-01: central vision supervisor V1 + isolated permit classifier dependency fix.
+
+2026-12-01: preserve verified legacy provisional previews when vision supervisor abstains; compare targeted real photos.
