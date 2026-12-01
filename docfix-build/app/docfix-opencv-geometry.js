@@ -176,6 +176,103 @@
   }finally{for(const m of owned.reverse()){try{m.delete();}catch{}}c.width=c.height=1;}
  }
  async function detect(source){try{const {cv}=await ready();return inspect(cv,source);}catch(e){console.warn('DocFix OpenCV: '+String(e?.message||e));return [];}}
+ // Independent texture and local ink masks. Their agreement locates regions,
+ // never proves the physical card borders or authorizes a PDF crop.
+ // Estimate a smoothly varying backdrop independently from opposite strips.
+ // A pale card may be indistinguishable from the global background colour.
+ function backdropSignals(lab,w,h){
+  const signals=[];
+  for(const axis of [0,1]){
+   const n=axis===0?h:w,cross=axis===0?w:h,margin=Math.max(4,Math.round(cross*.06));
+   const left=new Float32Array(n*3),right=new Float32Array(n*3);
+   const pixel=(i,j,k)=>lab[((axis===0?i:j)*w+(axis===0?j:i))*3+k];
+   for(let i=0;i<n;i++)for(let k=0;k<3;k++){
+    const a=[],b=[];for(let j=0;j<margin;j++){a.push(pixel(i,j,k));b.push(pixel(i,cross-1-j,k));}
+    a.sort((x,y)=>x-y);b.sort((x,y)=>x-y);left[i*3+k]=(a[(margin-1)>>1]+a[margin>>1])/2;right[i*3+k]=(b[(margin-1)>>1]+b[margin>>1])/2;
+   }
+   const weights=Array.from({length:25},(_,i)=>Math.exp(-((i-12)**2)/(2*4.1**2))),sum=weights.reduce((a,b)=>a+b,0);
+   function smooth(input){const out=new Float32Array(input.length);for(let i=0;i<n;i++)for(let k=0;k<3;k++){let v=0;for(let j=0;j<25;j++)v+=weights[j]*input[Math.max(0,Math.min(n-1,i+j-12))*3+k];out[i*3+k]=v/sum;}return out;}
+   const a=smooth(left),b=smooth(right),signal=new Float32Array(w*h);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=axis===0?y:x,t=(axis===0?x:y)/Math.max(1,cross-1),k=(y*w+x)*3;
+    signal[y*w+x]=Math.hypot(...[0,1,2].map(z=>lab[k+z]-a[i*3+z]-(b[i*3+z]-a[i*3+z])*t));
+   }
+   signals.push(signal);
+  }
+  return signals;
+ }
+ function textureGroups(cv,source){
+  const scale=Math.min(1,640/Math.max(source.width,source.height)),w=Math.round(source.width*scale),h=Math.round(source.height*scale);
+  if(Math.min(w,h)<120)return [];
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,0,0,w,h);
+  const owned=[],keep=m=>{owned.push(m);return m;};
+  const rect=(x,y,bw,bh)=>[{x:x/w,y:y/h},{x:(x+bw)/w,y:y/h},{x:(x+bw)/w,y:(y+bh)/h},{x:x/w,y:(y+bh)/h}];
+  try{
+   const rgba=keep(cv.matFromImageData(g.getImageData(0,0,w,h))),gray=keep(new cv.Mat()),blur=keep(new cv.Mat());
+   cv.cvtColor(rgba,gray,cv.COLOR_RGBA2GRAY);cv.GaussianBlur(gray,blur,new cv.Size(3,3),0);
+   const dx=keep(new cv.Mat()),dy=keep(new cv.Mat()),bh=keep(new cv.Mat());
+   cv.Sobel(blur,dx,cv.CV_32F,1,0);cv.Sobel(blur,dy,cv.CV_32F,0,1);
+   const blackKernel=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(15,15)));
+   cv.morphologyEx(gray,bh,cv.MORPH_BLACKHAT,blackKernel);
+   const gradient=new Float32Array(w*h),gx=dx.data32F,gy=dy.data32F;for(let i=0;i<gradient.length;i++)gradient[i]=Math.abs(gx[i])+Math.abs(gy[i]);
+   const ink=new Uint8Array(bh.data),mask=keep(new cv.Mat(h,w,cv.CV_8UC1)),dilate=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(3,3)));
+   const groups=[];
+   function collectGroups(inputs,fractions,open){
+   for(const [family,signal,threshold] of inputs){
+    for(const fraction of fractions){
+     const data=mask.data;for(let i=0;i<signal.length;i++)data[i]=signal[i]>threshold?255:0;
+     const n=Math.max(3,Math.round(Math.min(w,h)*fraction)),kernel=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(n,n));
+     const contours=new cv.MatVector(),hierarchy=new cv.Mat();
+     try{
+      cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);if(open)cv.morphologyEx(mask,mask,cv.MORPH_OPEN,dilate);else cv.dilate(mask,mask,dilate);
+      cv.findContours(mask,contours,hierarchy,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
+      const boxes=[];
+      for(let j=0;j<contours.size();j++){
+       const contour=contours.get(j);
+       try{
+        const b=cv.boundingRect(contour),a=b.width*b.height/(w*h),r=Math.max(b.width,b.height)/Math.min(b.width,b.height);
+        if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&cv.contourArea(contour)/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
+       }finally{contour.delete();}
+      }
+      if(boxes.length>=2&&boxes.length<=3){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
+     }finally{kernel.delete();contours.delete();hierarchy.delete();}
+    }
+   }
+   }
+   collectGroups([['texture',gradient,35],['texture',gradient,65],['ink',ink,12],['ink',ink,22]],[.025,.04,.055],false);
+   const first=agreeTextureGroups(groups);if(first.length)return first;
+   // Third attempt, only when independent texture/ink failed. Compare
+   // different boundary-strip predictions and local ink, not threshold votes.
+   groups.length=0;
+   const rgb=keep(new cv.Mat()),lab=keep(new cv.Mat());cv.cvtColor(rgba,rgb,cv.COLOR_RGBA2RGB);cv.cvtColor(rgb,lab,cv.COLOR_RGB2Lab);
+   const [horizontal,vertical]=backdropSignals(new Uint8Array(lab.data),w,h);
+   collectGroups([['bg-horizontal',horizontal,15],['bg-horizontal',horizontal,23],['bg-vertical',vertical,15],['bg-vertical',vertical,23],['ink',ink,12],['ink',ink,22]],[.018,.03,.045,.06],true);
+   return agreeTextureGroups(groups);
+  }finally{for(const m of owned.reverse())try{m.delete();}catch{}c.width=c.height=1;}
+ }
+ function agreeTextureGroups(groups){
+  const results=[];
+  for(const a of groups)for(const b of groups){
+   if(a.family===b.family||a.boxes.length!==b.boxes.length)continue;
+   const matches=a.boxes.map(x=>b.boxes.map((y,j)=>({j,iou:overlap(x,y).iou})).sort((u,v)=>v.iou-u.iou)[0]);
+   if(matches.some(m=>m.iou<.64)||new Set(matches.map(m=>m.j)).size!==a.boxes.length)continue;
+   const boxes=a.boxes.map((x,i)=>{
+    const y=b.boxes[matches[i].j],all=[...x,...y];
+    const l=Math.max(0,Math.min(...all.map(p=>p.x))-.012),r=Math.min(1,Math.max(...all.map(p=>p.x))+.012);
+    const t=Math.max(0,Math.min(...all.map(p=>p.y))-.012),d=Math.min(1,Math.max(...all.map(p=>p.y))+.012);
+    return [{x:l,y:t},{x:r,y:t},{x:r,y:d},{x:l,y:d}];
+   });
+   if(boxes.some((q,i)=>boxes.some((p,j)=>i!==j&&overlap(p,q).contain>.04)))continue;
+   results.push({boxes,score:matches.reduce((n,m)=>n+m.iou,0)/matches.length});
+  }
+  if(!results.length||new Set(results.map(r=>r.boxes.length)).size!==1)return [];
+  const best=results.sort((a,b)=>b.score-a.score)[0];
+  if(results.some(r=>best.boxes.some(x=>!r.boxes.some(y=>overlap(x,y).iou>.60))))return [];
+  return best.boxes.sort((a,b)=>Math.abs(a[0].y-b[0].y)>.12?a[0].y-b[0].y:a[0].x-b[0].x)
+   .map(quad=>({quad,needsReview:true,physicallyVerified:false,methods:['independent-regions','consensus'],method:'regioni indipendenti',confidence:.65}));
+ }
+ async function detectTextureGroups(source){try{const {cv}=await ready();return textureGroups(cv,source);}catch(e){console.warn('DocFix gruppi trama:',String(e?.message||e));return [];}}
  async function selfTest(){const {cv}=await ready();const m=cv.Mat.ones(2,2,cv.CV_8UC1);try{return m.rows===2&&m.cols===2;}finally{m.delete();}}
- window.DocFixOpenCV=Object.freeze({detect,inspect,consensus,overlap,selfTest,version:'1.9.67-local-candidate'});
+ window.DocFixOpenCV=Object.freeze({detect,inspect,consensus,overlap,selfTest,detectTextureGroups,agreeTextureGroups,version:'1.9.67-local-candidate'});
 })();
