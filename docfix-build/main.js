@@ -250,6 +250,21 @@ async function runSelfTest(){
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
         {
+         const result=[];
+         for(const count of [0,1,2,3]){
+          const c=document.createElement('canvas');c.width=640;c.height=880;const g=c.getContext('2d');g.fillStyle='#eee';g.fillRect(0,0,c.width,c.height);
+          for(let i=0;i<count;i++){
+           const x=count===3&&i===2?365:85,y=count===3&&i===2?330:(count===1?290:120+i*320),w=count===3?220:460,h=count===3?140:285;
+           g.fillStyle='#e2e4e6';g.fillRect(x,y,w,h);g.fillStyle='#444';g.fillRect(x+w*.08,y+h*.12,w*.23,h*.65);
+           for(let j=0;j<7;j++)g.fillRect(x+w*.36,y+h*.1+j*h*.11,w*.56,h*.025);
+          }
+          const groups=await window.DocFixOpenCV.detectTextureGroups(c);
+          result.push(groups.length===(count<2?0:count)&&groups.every(g=>g.needsReview&&!g.physicallyVerified));
+          c.width=c.height=1;
+         }
+         out.regionConsensus=result.every(Boolean);
+        }
+        {
          const truncated=new File([new Uint8Array([255,216,255,224,0,16,1,2,3])],'truncated-fixture.jpg',{type:'image/jpeg'});
          try{await window.DocFixDesktopDiagnostics.makeImageEntries(truncated,99,1,{documentMode:'auto'});out.incompleteJpegRejected=false;}
          catch(error){out.incompleteJpegRejected=String(error?.message||error).includes('JPEG incompleto');}
