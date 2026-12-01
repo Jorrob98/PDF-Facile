@@ -178,7 +178,39 @@ async function recognizeOne(w,canvas,psm){
  const r=await w.recognize(canvas);
  return {text:String(r?.data?.text||'').trim(),confidence:Number(r?.data?.confidence)||0};
 }
-async function localMultiPass(source){
+// OCR-only rescue for uneven exposure; no change to the original or PDF.
+ // Estimate the light background locally using sampled tile quantiles.
+ // Burned-out highlights cannot be reconstructed, so never invent ink.
+ function illuminationRescue(source){
+  const max=2400,scale=Math.min(1,max/Math.max(source.width,source.height));
+  const c=makeCanvas(source,source.width*scale,source.height*scale);
+  const g=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height;
+  try{
+   const image=g.getImageData(0,0,w,h),d=image.data,nx=12,ny=8,levels=new Float32Array(nx*ny);
+   const grey=(i)=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
+   for(let ty=0;ty<ny;ty++)for(let tx=0;tx<nx;tx++){
+    const bins=new Uint32Array(32);let n=0;
+    for(let y=Math.floor(ty*h/ny);y<Math.floor((ty+1)*h/ny);y+=5)
+     for(let x=Math.floor(tx*w/nx);x<Math.floor((tx+1)*w/nx);x+=5){
+      bins[Math.min(31,Math.floor(grey((y*w+x)*4)/8))]++;n++;
+     }
+    let count=0,b=0;for(;b<31;b++){count+=bins[b];if(count>=n*.83)break;}
+    levels[ty*nx+tx]=Math.max(92,b*8+4);
+   }
+   for(let y=0;y<h;y++){
+    const fy=clamp((y+.5)*ny/h-.5,0,ny-1),y0=Math.floor(fy),y1=Math.min(ny-1,y0+1),dy=fy-y0;
+    for(let x=0;x<w;x++){
+     const fx=clamp((x+.5)*nx/w-.5,0,nx-1),x0=Math.floor(fx),x1=Math.min(nx-1,x0+1),dx=fx-x0;
+     const a=levels[y0*nx+x0]*(1-dx)+levels[y0*nx+x1]*dx;
+     const b=levels[y1*nx+x0]*(1-dx)+levels[y1*nx+x1]*dx;
+     const gain=clamp(225/(a*(1-dy)+b*dy),.92,1.65),i=(y*w+x)*4;
+     const v=clamp(Math.round(grey(i)*gain),0,255);d[i]=d[i+1]=d[i+2]=v;
+    }
+   }
+   g.putImageData(image,0,0);return c;
+  }catch(error){c.width=c.height=1;throw error;}
+ }
+ async function localMultiPass(source){
  const v=variants(source);
  try{
  const w=await worker(),T=await loadTesseract();
@@ -196,9 +228,22 @@ async function localMultiPass(source){
  results.sort((a,b)=>b.score-a.score);
  const first=results[0];
  if(!first||first.score<.79||first.confidence<80){
-  const rescue=makeCanvas(v.natural,v.natural.width,v.natural.height,'grayscale(1) contrast(1.95) brightness(1.08)');
-  try{const r=await recognizeOne(w,rescue,P.SPARSE_TEXT??'11');results.push({...r,name:'rescue',score:localScore(r)});}catch(e){console.warn('OCR rescue failed',e);}
-  rescue.width=rescue.height=1;
+  let rescue=null;
+  try{
+   rescue=illuminationRescue(v.natural);
+   const r=await recognizeOne(w,rescue,P.SPARSE_TEXT??'11');
+   results.push({...r,name:'illumination-rescue',score:localScore(r)});
+  }catch(e){console.warn('OCR illumination rescue failed',e);}
+  finally{if(rescue)rescue.width=rescue.height=1;}
+  // Keep the older high-contrast rescue available only if needed.
+  results.sort((a,b)=>b.score-a.score);
+  if(!results[0]||results[0].score<.79||results[0].confidence<80){
+   let last=null;
+   try{last=makeCanvas(v.natural,v.natural.width,v.natural.height,'grayscale(1) contrast(1.95) brightness(1.08)');
+    const r=await recognizeOne(w,last,P.SPARSE_TEXT??'11');results.push({...r,name:'rescue',score:localScore(r)});
+   }catch(e){console.warn('OCR rescue failed',e);}
+   finally{if(last)last.width=last.height=1;}
+  }
   results.sort((a,b)=>b.score-a.score);
  }
  if(!results.length){void releaseWorkerNow();}
@@ -326,8 +371,33 @@ async function drain(){
  }
 }
 
-function decorate(entries){
- const cards=Array.from(document.querySelectorAll('.page-card'));
+// Pair suggestions do not change page order or remove pages. Only unique,
+ // same-kind, opposite-side matches with an exact common identifier qualify.
+ function pairHints(entries){
+  const candidates=entries.map((e,i)=>{
+   const r=e.ocrResult,h=r?.documentHint;
+   if(e.manualPending||!h?.type||!h.side||h.type==='id-td1'||r.confidence<.85)return null;
+   let id=null;
+   if(h.type==='cf'){
+    const cfs=(r.signals?.cfs||[]).filter(cfValid);
+    if(cfs.length===1)id=cfs[0];
+   }else{
+    const fields=(r.structuredFields||[]).filter(f=>f.name==='Numero documento')
+     .map(f=>String(f.value).toUpperCase().replace(/\s+/g,'')).filter(v=>/^[A-Z0-9]{7,16}$/.test(v)&&/[0-9]/.test(v));
+    const unique=[...new Set(fields)];if(unique.length===1)id=unique[0];
+   }
+   return id?{i,id,type:h.type,side:h.side}:null;
+  }).filter(Boolean),out=new Map();
+  for(const a of candidates){
+   const group=candidates.filter(b=>b.type===a.type&&b.id===a.id);
+   if(group.length!==2)continue;
+   const b=group.find(b=>b.i!==a.i&&b.side!==a.side);
+   if(b)out.set(a.i,b.i);
+  }
+  return out;
+ }
+ function decorate(entries){
+ const cards=Array.from(document.querySelectorAll('.page-card')),pairs=pairHints(entries);
  entries.forEach((e,i)=>{
   const card=cards[i];if(!card)return;
   let b=card.querySelector('.ocr-page-status');
@@ -337,7 +407,7 @@ function decorate(entries){
   else if(e.ocrState==='ready'){
    const pct=Math.round((e.ocrResult?.confidence||0)*100),prov=providerLabel(e.ocrResult?.provider);
    const hint=e.ocrResult?.documentHint;
-   b.textContent=(hint?.type?hint.label+' · ':'')+'OCR MAX · '+prov+(pct?' · '+pct+'%':'')+' · apri testo';
+   b.textContent=(hint?.type?hint.label+' · ':'')+'OCR MAX · '+prov+(pct?' · '+pct+'%':'')+(pct<70?' · leggibilità da verificare':'')+(pairs.has(i)?' · possibile abbinamento pag. '+(pairs.get(i)+1):'')+' · apri testo';
   }else if(e.ocrState==='bad')b.textContent='OCR MAX · da riprovare'+(e.ocrError?' · '+e.ocrError:'');
   else b.textContent='OCR MAX · in attesa';
   b.onclick=()=>e.ocrResult?openResult(e):enqueue(e,true);
@@ -429,5 +499,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,illuminationRescue});
 })();
