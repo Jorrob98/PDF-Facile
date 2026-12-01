@@ -2708,6 +2708,18 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
   let proposals=[];
   try{proposals=await window.DocFixOpenCV?.detect?.(original)||[];}
   catch(error){console.warn('DocFix: rilevatore generale non disponibile',error);}
+  // The full-frame guard also applies to OpenCV proposals: a flag, portrait
+  // or printed box inside an already card-shaped image is not a document.
+  const frameRatio=Math.max(original.width,original.height)/Math.min(original.width,original.height);
+  if(proposals.length===1&&frameRatio>=1.50&&frameRatio<=1.73&&window.DocFixScanner.area(proposals[0].quad)<.86){
+   const quality=qualityAudit(original,null);
+   return [{kind:'raster',original,processed:original,rotation:0,review:true,manualPending:false,
+    geometryReview:true,orientationReview:true,cropVerified:undefined,qualityReview:quality.review,
+    qualityIssues:quality.issues,qualityMetrics:quality.metrics,cropped:false,sourceQuad:null,
+    how:'Possibile cornice interna in foto già in formato tessera · originale intero conservato',
+    source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,
+    batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false,threeUp:false}];
+  }
   if(proposals.length>=1&&proposals.length<=4&&
      proposals.every(p=>window.DocFixScanner.validQuad(p.quad)&&p.methods?.length>=2)){
    const out=[];
