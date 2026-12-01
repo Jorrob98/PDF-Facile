@@ -110,6 +110,29 @@ function analyzeRGBA(data,w,h){
    c.method='side-by-side-location-only';
   }
  }
+ // A low foreground projection is not a physical boundary. When either
+ // perimeter is uncertain, demand a real background corridor through the
+ // common height, bordered on both sides by document material.
+ if(!pair.every(c=>c.physicallyVerified===true)){
+  const top=Math.max(a.box.y0,b.box.y0),bottom=Math.min(a.box.y1,b.box.y1),height=bottom-top;
+  if(height<h*.25)return null;
+  const radius=Math.max(2,Math.round(w*.024)),reach=Math.max(8,Math.round(w*.065));
+  let support=0,streak=0,longest=0;const votes=[];
+  for(let j=0;j<35;j++){
+   const y=Math.round(top+height*(.13+.74*j/34));let best=null;
+   const match=x=>{const t=x/(w-1),k=(y*w+x)*4,p=y*3;return Math.hypot(data[k]-left[p]*(1-t)-right[p]*t,data[k+1]-left[p+1]*(1-t)-right[p+1]*t,data[k+2]-left[p+2]*(1-t)-right[p+2]*t)<28;};
+   for(let x=Math.max(3,split-radius);x<=Math.min(w-4,split+radius);x++){
+    if(!match(x-1)||!match(x)||!match(x+1))continue;
+    let l=0,r=0;for(let d=3;d<=reach;d++){
+     if(x-d>=0&&fg[y*w+x-d])l++;
+     if(x+d<w&&fg[y*w+x+d])r++;
+    }
+    if(l>=reach*.35&&r>=reach*.35){const score=Math.abs(x-split);if(!best||score<best.score)best={x,score};}
+   }
+   if(best){support++;streak=0;votes.push(best.x);}else{streak++;longest=Math.max(longest,streak);}
+  }
+  if(support<28||longest>4||Math.max(...votes)-Math.min(...votes)>radius*1.6)return null;
+ }
  return {cards:pair,verifiedSplit:true,orientation:'left',method:'side-by-side-rotated-90',
   physicallyVerified:pair.every(c=>c.physicallyVerified)};
 }
