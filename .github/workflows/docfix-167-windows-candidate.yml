@@ -93,6 +93,67 @@ jobs:
           $p.Refresh()
           if($p.ExitCode -ne 0){throw "Installed executable failed: $($p.ExitCode)"}
           Write-Host 'WINDOWS_INSTALL_SMOKE_PASS'
+      - name: Native incremental updater and restart in isolated fixture (no publication)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $candidate=Join-Path $PWD 'dist/win-unpacked'
+          $payload=Join-Path $PWD 'DocFix-1.9.67-app.asar'
+          Copy-Item (Join-Path $candidate 'resources/app.asar') $payload
+          $fixture=Join-Path $env:LOCALAPPDATA 'Programs/docfix-desktop'
+          if(Test-Path $fixture){throw 'Isolated updater fixture path already exists'}
+          $oldTree=Join-Path $env:RUNNER_TEMP 'docfix-qa-old-asar'
+          $env:DOCFIX_QA_PAYLOAD=$payload
+          $env:DOCFIX_QA_OLD_TREE=$oldTree
+          $env:DOCFIX_QA_OLD_ASAR=(Join-Path $PWD 'qa-old-166.asar')
+          node -e "(async()=>{const fs=require('fs'),path=require('path');const asar=await import('@electron/asar');asar.extractAll(process.env.DOCFIX_QA_PAYLOAD,process.env.DOCFIX_QA_OLD_TREE);const f=path.join(process.env.DOCFIX_QA_OLD_TREE,'package.json');const p=JSON.parse(fs.readFileSync(f));p.version='1.9.66';fs.writeFileSync(f,JSON.stringify(p));await asar.createPackage(process.env.DOCFIX_QA_OLD_TREE,process.env.DOCFIX_QA_OLD_ASAR);})().catch(e=>{console.error(e);process.exit(1)})"
+          if($LASTEXITCODE -ne 0){throw 'Old version fixture preparation failed'}
+          # Reuse the production incremental NSIS script from the previous release.
+          # The old app is a synthetic version-stamped fixture, not the historical release.
+          $env:DOCFIX_QA_SIZE=(Get-Item $payload).Length.ToString()
+          node -e "const fs=require('fs');const s=fs.readFileSync('../.github/workflows/docfix-release-166-stress.yml','utf8').replace(/\r\n/g,'\n');const start=s.indexOf('cat > update.nsi <<');const end=s.indexOf('\n          NSI',start);if(start<0||end<0)throw Error('Production NSIS template missing');const nsi=s.slice(s.indexOf('\n',start)+1,end).replace(/^ {10}/gm,'').replaceAll('1.9.66','1.9.67').replaceAll('__SIZE__',process.env.DOCFIX_QA_SIZE).replaceAll('__UPDATER_EXE__','qa-update-167.exe');fs.writeFileSync('qa-update.nsi',nsi);"
+          if($LASTEXITCODE -ne 0){throw 'Updater template preparation failed'}
+          $nsis=Get-ChildItem (Join-Path $env:LOCALAPPDATA 'electron-builder/Cache/nsis') -Recurse -Filter makensis.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if(!$nsis){throw 'NSIS compiler not available in electron-builder cache'}
+          & $nsis.FullName '/V2' 'qa-update.nsi'
+          if($LASTEXITCODE -ne 0 -or !(Test-Path 'qa-update-167.exe')){throw 'Incremental updater compilation failed'}
+          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
+          $receipt=Join-Path $env:APPDATA 'DocFix/updates/install-receipt.json'
+          try {
+            Copy-Item $candidate $fixture -Recurse
+            Copy-Item $env:DOCFIX_QA_OLD_ASAR (Join-Path $fixture 'resources/app.asar') -Force
+            $oldHash=(Get-FileHash (Join-Path $fixture 'resources/app.asar') -Algorithm SHA256).Hash
+            $newHash=(Get-FileHash $payload -Algorithm SHA256).Hash
+            if($oldHash -eq $newHash){throw 'Old fixture has identical payload'}
+            if(Test-Path $appLog){Remove-Item $appLog -Force}
+            $old=Start-Process -FilePath (Join-Path $fixture 'DocFix.exe') -PassThru
+            $opened=$false
+            for($i=0;$i -lt 60;$i++){if((Test-Path $appLog) -and (Select-String -Path $appLog -Pattern 'WINDOW_LOADED' -Quiet)){$opened=$true;break};Start-Sleep -Seconds 1}
+            if(!$opened){throw 'Old fixture did not open'}
+            New-Item -ItemType Directory -Force (Split-Path $receipt) | Out-Null
+            $state=@{target='1.9.67';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress
+            [IO.File]::WriteAllText($receipt,$state)
+            $updater=Start-Process -FilePath (Join-Path $PWD 'qa-update-167.exe') -ArgumentList '/S' -PassThru
+            if(!$updater.WaitForExit(180000)){Stop-Process -Id $updater.Id -Force;throw 'Updater did not exit'}
+            $updater.Refresh()
+            if($updater.ExitCode -ne 0){throw "Updater exited with $($updater.ExitCode)"}
+            if((Get-FileHash (Join-Path $fixture 'resources/app.asar') -Algorithm SHA256).Hash -ne $newHash){throw 'Installed payload does not match candidate'}
+            if((Get-FileHash (Join-Path $fixture 'resources/app.asar.bak') -Algorithm SHA256).Hash -ne $oldHash){throw 'Old payload backup missing or incorrect'}
+            $confirmed=$false
+            for($i=0;$i -lt 90;$i++){
+              if((Test-Path $appLog) -and (Select-String -Path $appLog -Pattern 'UPDATE_INSTALL_CONFIRMED 1\.9\.67 running=1\.9\.67' -Quiet)){$confirmed=$true;break}
+              Start-Sleep -Seconds 1
+            }
+            if(!$confirmed -or (Test-Path $receipt)){throw 'Restart/version receipt not confirmed'}
+            $new=Get-Process DocFix -ErrorAction SilentlyContinue | Where-Object {$_.Id -ne $old.Id -and $_.Path -eq (Join-Path $fixture 'DocFix.exe')}
+            if(!$new){throw 'Updated executable not running'}
+            Write-Host 'NATIVE_INCREMENTAL_UPDATER_RESTART_PASS: old fixture backed up, candidate hash verified, new process and version receipt confirmed'
+          } finally {
+            if(Test-Path $appLog){Copy-Item $appLog 'incremental-updater-selftest.log' -Force}
+            Get-Process DocFix -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Join-Path $fixture 'DocFix.exe')} | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            Remove-Item $fixture -Recurse -Force -ErrorAction SilentlyContinue
+          }
       - name: Upload diagnostics only; never release any executable
         if: always()
         uses: actions/upload-artifact@v4
