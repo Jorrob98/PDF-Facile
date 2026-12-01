@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $tests=@('qa-electron-inline-syntax.cjs','qa-completion-167.cjs','qa-edge-corner-165.cjs','qa-wood-four-physical-164.cjs','qa-single-wood-163.cjs','qa-safe-pdf-163.cjs','qa-pdf-image-integrity-165.cjs','qa-export-safety.cjs','qa-single-updater.cjs','qa-updater-ipc-clone-157.cjs')
+          $tests=@('qa-electron-inline-syntax.cjs','qa-recovery-167.cjs','qa-completion-167.cjs','qa-edge-corner-165.cjs','qa-wood-four-physical-164.cjs','qa-single-wood-163.cjs','qa-safe-pdf-163.cjs','qa-pdf-image-integrity-165.cjs','qa-export-safety.cjs','qa-single-updater.cjs','qa-updater-ipc-clone-157.cjs')
           foreach($t in $tests){ node $t; if($LASTEXITCODE -ne 0){throw "Regression failed: $t"} }
       - name: Stamp candidate only, create icon
         shell: pwsh
@@ -66,6 +66,7 @@ jobs:
           if(Test-Path $appLog){Copy-Item $appLog 'windows-app-selftest.log'}
           $raw=(Get-Content $log,$err,'windows-app-selftest.log' -ErrorAction SilentlyContinue | Out-String)
           if($raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Missing success proof'}
+          if($raw -notmatch '"recoveryNative":true'){throw 'Native Windows encrypted recovery failed'}
           if($raw -notmatch '"opencvOffline":true' -or $raw -notmatch '"opencvSingle":true' -or $raw -notmatch '"opencvPair":true'){throw 'OpenCV runtime/geometry gate failed'}
       - name: Test silent installation in disposable Windows runner
         shell: pwsh
