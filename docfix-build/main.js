@@ -250,6 +250,18 @@ async function runSelfTest(){
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
         {
+         const truncated=new File([new Uint8Array([255,216,255,224,0,16,1,2,3])],'truncated-fixture.jpg',{type:'image/jpeg'});
+         try{await window.DocFixDesktopDiagnostics.makeImageEntries(truncated,99,1,{documentMode:'auto'});out.incompleteJpegRejected=false;}
+         catch(error){out.incompleteJpegRejected=String(error?.message||error).includes('JPEG incompleto');}
+         const paper=document.createElement('canvas');paper.width=600;paper.height=840;
+         const ink=paper.getContext('2d');ink.fillStyle='#fafafa';ink.fillRect(0,0,600,840);
+         ink.fillStyle='#444';ink.fillRect(165,300,270,130);
+         out.a4SolidBlockRejected=window.DocFixPageGuard.detect(paper).page===false;
+         ink.fillStyle='#fafafa';ink.fillRect(0,0,600,840);ink.fillStyle='#444';
+         for(let y=126;y<680;y+=34)ink.fillRect(75,y,400,4);
+         out.a4TextPagePreserved=window.DocFixPageGuard.detect(paper).page===true;
+        }
+        {
         // A mobile UI full-screen image is one source page, even when
         // repeated text boxes resemble card-shaped contours.
         const screen=document.createElement('canvas');screen.width=600;screen.height=1300;
