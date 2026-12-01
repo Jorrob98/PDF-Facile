@@ -7,3 +7,5 @@
 2026-12-01: actual document QA, corrected A4/ghost/JPEG checks, embedded screenshot regression scoped.
 
 2026-12-01: permit near-frame geometry, physical sideways separation, MRZ/identifier/orientation regressions.
+
+2026-12-01: central vision supervisor V1 + isolated permit classifier dependency fix.
