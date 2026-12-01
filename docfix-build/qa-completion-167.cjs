@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'app',f),'utf8');
 const src=read('ocr-max.js');
-const start=src.indexOf('function classifyDocument('),end=src.indexOf('function labeledFields(',start);
+const start=src.indexOf('function permitMrzLine('),end=src.indexOf('function labeledFields(',start);
 assert.ok(start>0&&end>start);
 const classify=new Function(src.slice(start,end)+';return classifyDocument;')();
 const fixtures=[
