@@ -19,7 +19,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(key)return key;
   try{
    const sealed=await fs.readFile(keyFile);key=Buffer.from(unseal(sealed),'hex');
-   if(key.length!==32)throw Error('Chiave di ripristino non valida');
+   if(key.length!==32){key=null;throw Error('Chiave di ripristino non valida');}
    return key;
   }catch(e){if(e.code!=='ENOENT'||!create)throw e;}
   await fs.mkdir(objects,{recursive:true});
@@ -53,7 +53,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(!available())return {available:false,items:[]};
   let raw;
   try{raw=await fs.readFile(manifestFile);}
-  catch(e){if(e.code==='ENOENT')return {available:true,items:[]};throw e;}
+  catch(e){if(e.code==='ENOENT'){await clear();return {available:true,items:[]};}throw e;}
   if(raw.length>65536)throw Error('Indice ripristino troppo grande');
   const k=await getKey(),draft=JSON.parse(decrypt(raw,k).toString('utf8'));
   if(!Number.isFinite(draft.time)||draft.time>now()+60000||now()-draft.time>TTL){
@@ -96,7 +96,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
 }
 function registerRecovery({app,ipcMain,safeStorage,authorize}){
  const vault=createVault(path.join(app.getPath('userData'),'recovery-v1'),{
-  available:()=>safeStorage.isEncryptionAvailable()&&(process.platform==='win32'||process.platform==='darwin'||safeStorage.getSelectedStorageBackend?.()!=='basic_text'),
+  available:()=>safeStorage.isEncryptionAvailable()&&(process.platform==='win32'||process.platform==='darwin'||(typeof safeStorage.getSelectedStorageBackend==='function'&&safeStorage.getSelectedStorageBackend()!=='basic_text')),
   seal:s=>safeStorage.encryptString(s),unseal:b=>safeStorage.decryptString(b)
  });
  let queue=Promise.resolve();
