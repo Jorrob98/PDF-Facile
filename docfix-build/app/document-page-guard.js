@@ -66,21 +66,30 @@ function analyzeRGBA(data,w,h){
  if(fraction<.69||central<.60||cells<17)
   return {page:false,reason:'not broad neutral paper',fraction,cells};
  const density=ink/Math.max(1,count);
- let bands=0,inside=false;
- for(let i=Math.floor(inkRows.length*.10);i<inkRows.length*.90;i++){
-  const active=rowTotal[i]>0&&inkRows[i]/rowTotal[i]>.045;
-  if(active&&!inside){bands++;inside=true;}
-  if(!active)inside=false;
+ // Rows are sampled every third pixel. Ignoring unsampled rows is essential:
+ // otherwise one solid dark rectangle appears to be dozens of text bands.
+ const runs=[];let start=-1,last=-1;
+ const longSide=inkRows.length;
+ for(let i=Math.floor(longSide*.10);i<longSide*.90;i++){
+  if(!rowTotal[i])continue;
+  const active=inkRows[i]/rowTotal[i]>.045;
+  if(active){if(start<0)start=i;last=i;}
+  else if(start>=0){runs.push({start,end:last+3});start=-1;}
  }
+ if(start>=0)runs.push({start,end:last+3});
+ const textRuns=runs.filter(r=>r.end-r.start<=longSide*.035);
+ const bands=textRuns.length;
+ const span=bands>1?(textRuns[bands-1].end-textRuns[0].start)/longSide:0;
+ const heavy=runs.filter(r=>r.end-r.start>longSide*.075).length;
  // Paper-like colours and A4 proportions alone are ambiguous:
  // a light ID card on a white surface can produce the same histogram.
  // In auto mode require text/ink bands before protecting a page.
  // Explicit A4 mode in the UI still preserves blank and unusual sheets.
  const cardBlocks=hasTwoCardMaterialBands(data,w,h);
- const page=!cardBlocks&&fraction>=.68&&central>=.60&&cells>=17&&bands>=4&&
+ const page=!cardBlocks&&fraction>=.68&&central>=.60&&cells>=17&&bands>=4&&span>=.42&&heavy===0&&
    density>=.006&&density<.28;
  return {page,reason:page?'A4 / declaration visual layout':'inconclusive text bands',
-  fraction,cells,bands,density,cardBlocks};
+  fraction,cells,bands,span,heavy,density,cardBlocks};
 }
 function detect(original){
  const scan=window.DocFixScanner;
