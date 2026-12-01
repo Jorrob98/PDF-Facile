@@ -69,25 +69,31 @@
   }
   return best;
  }
- async function propose(source,rough=null,{format='card'}={}){
+ async function propose(source,rough=null,{format='card',allowProvisionalFallback=false}={}){
   if(format!=='card'||!source?.width||!source?.height)return null;
   try{
    const originalSeed=rough?order(rough):null;
-   if(rough&&!safe(originalSeed))return null;
+   if(rough&&!safe(originalSeed)&&!allowProvisionalFallback)return null;
    // The single-quad model cannot prove how many documents are present.
    // Whole-frame inference is accepted only with one independent contour
    // consensus group; for multiple groups use a separate bounded ROI.
    let seed=originalSeed;
-   const n=await window.DocFixNeuralEdges?.propose?.(source,seed,{format});
-   const neural=order(n?.quad);if(!safe(neural))return null;
+   // In a pre-existing, explicitly review-only preview path, retain the
+   // original model suggestion when the new supervisor abstains. Never
+   // promote it, and never let it authorize count changes or auto export.
+   const n=await window.DocFixNeuralEdges?.propose?.(source,rough||null,{format});
+   const fallback=()=>allowProvisionalFallback&&n?.quad&&window.DocFixNeuralEdges?.validQuad?.(n.quad,'card',source.width,source.height)
+    ?{...n,independent:false,matchedSides:0,agreement:false,needsReview:true,physicallyVerified:false,
+     method:'vision-neural-only-review'}:null;
+   const neural=order(n?.quad);if(!safe(neural)||rough&&!safe(seed))return fallback();
    if(!seed){
     const group=await window.DocFixOpenCV?.detect?.(source);
-    if(group?.length!==1||group[0].methods?.length<2)return null;
+    if(group?.length!==1||group[0].methods?.length<2)return fallback();
     seed=order(group[0].quad);
    }
-   if(!compatible(seed,neural,source.width,source.height))return null;
+   if(!compatible(seed,neural,source.width,source.height))return fallback();
    const result=auditSeeds(source,seed,neural);
-   if(!result)return null;
+   if(!result)return fallback();
    return {...result,quad:align(result.quad,rough,source.width,source.height),
     confidence:Math.min(.75,Number(n.confidence)||.65)};
   }catch(error){return null;}
