@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check regressions after third-cycle photometric uncertainty and screenshot guards
+      - name: Check regressions after subpixel interpolation and independent texture/backdrop recovery
         working-directory: docfix-build
         run: |
           set -euo pipefail
