@@ -31,3 +31,11 @@ contextBridge.exposeInMainWorld('DocFixOCRCloud',Object.freeze({
   recognize:(payload)=>ipcRenderer.invoke('docfix:ocr:recognize',payload),
   selfTest:()=>ipcRenderer.invoke('docfix:ocr:selftest')
 }));
+// Only fixed recovery methods; no filesystem or generic IPC exposure.
+contextBridge.exposeInMainWorld('DocFixRecovery',Object.freeze({
+ list:()=>ipcRenderer.invoke('docfix:recovery:list'),
+ store:bytes=>ipcRenderer.invoke('docfix:recovery:store',bytes),
+ commit:items=>ipcRenderer.invoke('docfix:recovery:commit',items),
+ read:id=>ipcRenderer.invoke('docfix:recovery:read',id),
+ clear:()=>ipcRenderer.invoke('docfix:recovery:clear')
+}));
