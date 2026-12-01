@@ -3,3 +3,5 @@
 2026-12-01 third cycle: repeat executable regression and partial PDF proof.
 
 2026-12-01 third cycle: screenshot safety regression and final installer smoke test.
+
+2026-12-01: actual document QA, corrected A4/ghost/JPEG checks, embedded screenshot regression scoped.
