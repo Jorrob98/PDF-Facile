@@ -3284,11 +3284,55 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
  document.body.appendChild(a);a.click();a.remove();
  lastPdfSize=blob.size;syncActions();
 }
-async function exportRasterOffline(pages=entries){
- return window.DocFixGroup5.create(pages,{
-  encodeJPEG:jpegBytes,mode:exportLayout(),onProgress:progress,yieldFn:wait
+// Independent raster PDF preview verification with the local PDF reader.
+ // Compare every decoded page with its intended canvas/layout. This detects
+ // gross blank, replaced or rotated pages; it is not an OCR authenticity test.
+ async function verifyRasterVisual(blob,pages,mode='document'){
+  const engine=await deadline(window.DocFixPdfEngine.load(),15000);
+  const task=engine.getDocument({data:new Uint8Array(await blob.arrayBuffer())});
+  let doc=null;
+  try{
+   doc=await deadline(task.promise,20000);
+   if(doc.numPages!==pages.length)throw Error('PDF: numero di pagine non corrispondente');
+   for(let i=0;i<pages.length;i++){
+    const page=await deadline(doc.getPage(i+1),12000),base=page.getViewport({scale:1});
+    const v=page.getViewport({scale:160/Math.max(base.width,base.height)});
+    const actual=canvas(v.width,v.height),expected=canvas(actual.width,actual.height);
+    let render=null;
+    try{
+     const g=actual.getContext('2d',{alpha:false,willReadFrequently:true});
+     render=page.render({canvasContext:g,viewport:v,background:'#fff'});
+     await deadline(render.promise,15000);
+     const source=pages[i]?.processed;
+     if(!source?.width||!source?.height)throw Error('PDF: anteprima originale mancante');
+     const b=window.DocFixGroup5.layout(source.width,source.height,mode);
+     if(Math.abs(base.width/base.height-b.pageW/b.pageH)>.01)throw Error('PDF: proporzioni errate nella pagina '+(i+1));
+     const h=expected.getContext('2d',{alpha:false,willReadFrequently:true});
+     h.fillStyle='#fff';h.fillRect(0,0,expected.width,expected.height);
+     h.drawImage(source,b.x/b.pageW*expected.width,(b.pageH-b.y-b.h)/b.pageH*expected.height,
+      b.w/b.pageW*expected.width,b.h/b.pageH*expected.height);
+     const d=g.getImageData(0,0,actual.width,actual.height).data,e=h.getImageData(0,0,expected.width,expected.height).data;
+     let error=0,different=0,n=0;
+     for(let k=0;k<d.length;k+=4){
+      const diff=(Math.abs(d[k]-e[k])+Math.abs(d[k+1]-e[k+1])+Math.abs(d[k+2]-e[k+2]))/3;
+      error+=diff;n++;if(diff>55)different++;
+     }
+     if(error/n>19||different/n>.16)throw Error('PDF: verifica visiva non superata nella pagina '+(i+1));
+    }finally{try{render?.cancel();}catch{}page.cleanup?.();actual.width=actual.height=expected.width=expected.height=1;}
+    await wait();
+   }
+   return true;
+  }finally{try{await task.destroy();}catch{}}
+ }
+ async function exportRasterOffline(pages=entries){
+ const mode=exportLayout();
+ const blob=await window.DocFixGroup5.create(pages,{
+  encodeJPEG:jpegBytes,mode,onProgress:progress,yieldFn:wait
  });
+ await verifyRasterVisual(blob,pages,mode);
+ return blob;
 }
+window.DocFixPDFVisualQA=Object.freeze({verifyRasterVisual});
 async function exportPdf(){
  if(busy||exporting||emergencyExporting||pending.length||!entries.length)return;
  if(entries.some(e=>e.manualPending===true)){
