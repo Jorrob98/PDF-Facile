@@ -1,0 +1,96 @@
+/* DocFix 1.9.67 — offline vision supervisor V1.
+ * Neural inference locates a candidate, never proves document identity/count.
+ * Compare independently generated seeds on untouched source pixels.
+ * No cloud, storage, OCR logging, automatic approval or page-count change.
+ */
+(()=>{'use strict';
+ const area=q=>Math.abs(q.reduce((s,p,i)=>s+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
+ const order=q=>window.DocFixNeuralEdges?.orderPoints?.(q)||null;
+ const polygon=(a,b)=>window.DocFixOpenCV?.overlap?.(a,b)||{iou:0,contain:0};
+ const dist=(a,b,w,h)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
+ const shortest=(q,w,h)=>Math.min(...q.map((p,i)=>dist(p,q[(i+1)%4],w,h)));
+ const safe=q=>Array.isArray(q)&&q.length===4&&q.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=.006&&p.x<=.994&&p.y>=.006&&p.y<=.994);
+ function compatible(a,b,w,h){
+  if(!safe(a)||!safe(b)||shortest(a,w,h)<65||shortest(b,w,h)<65)return false;
+  const ratio=area(b)/area(a);
+  return ratio>=.78&&ratio<=1.26&&polygon(a,b).iou>=.76;
+ }
+ function strong(a){
+  return a?.verified===true&&safe(a.quad)&&a.support?.sidesOk===4&&
+   Array.isArray(a.support.coverage)&&a.support.coverage.length===4&&
+   a.support.coverage.every(n=>Number.isFinite(n)&&n>=.74)&&a.support.strength>=28;
+ }
+ // Pure decision: two independent seeds must converge to the same external
+ // quadrilateral. Confidence is not an approval criterion.
+ function choose(rough,neural,a,b,w,h){
+  if(!compatible(rough,neural,w,h)||!strong(a)||!strong(b))return null;
+  if(!compatible(rough,a.quad,w,h)||!compatible(neural,b.quad,w,h))return null;
+  const short=Math.min(shortest(a.quad,w,h),shortest(b.quad,w,h));
+  const tolerance=Math.max(2.5,Math.min(11,short*.018));
+  if(polygon(a.quad,b.quad).iou<.91||
+   Math.max(...a.quad.map((p,i)=>dist(p,b.quad[i],w,h)))>tolerance)return null;
+  const score=x=>Math.min(...x.support.coverage)*100+x.support.strength*.15;
+  const selected=score(a)>=score(b)?a.quad:b.quad;
+  // Small outward pixel margin; never manufacture content beyond the frame.
+  const c=selected.reduce((s,p)=>({x:s.x+p.x/4,y:s.y+p.y/4}),{x:0,y:0});
+  const f=1+Math.min(.012,2/short);
+  const q=selected.map(p=>({x:c.x+(p.x-c.x)*f,y:c.y+(p.y-c.y)*f}));
+  if(!safe(q)||!compatible(rough,q,w,h)||!compatible(neural,q,w,h))return null;
+  return {quad:q,matchedSides:4,independent:true,needsReview:true,physicallyVerified:false,
+   localOnly:true,agreement:true,method:'vision-supervisor-neural+geometry+source-audit'};
+ }
+ function auditSeeds(source,rough,neural){
+  const w=source.width,h=source.height,all=[...rough,...neural];
+  const l=Math.min(...all.map(p=>p.x)),r=Math.max(...all.map(p=>p.x)),t=Math.min(...all.map(p=>p.y)),b=Math.max(...all.map(p=>p.y));
+  const x0=Math.max(0,Math.floor((l-(r-l)*.18)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.18)*w)),
+   y0=Math.max(0,Math.floor((t-(b-t)*.18)*h)),y1=Math.min(h,Math.ceil((b+(b-t)*.18)*h));
+  const sw=x1-x0,sh=y1-y0,s=Math.min(1,1100/Math.max(sw,sh));
+  if(Math.min(sw,sh)<65)return null;
+  const c=document.createElement('canvas');c.width=Math.round(sw*s);c.height=Math.round(sh*s);
+  try{
+   const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,x0,y0,sw,sh,0,0,c.width,c.height);
+   const rgba=g.getImageData(0,0,c.width,c.height).data;
+   const audit=q=>{
+    const local=q.map(p=>({x:(p.x*w-x0)/sw,y:(p.y*h-y0)/sh}));
+    const found=window.DocFixQuadAudit?.inspectRGBA?.(rgba,c.width,c.height,local,{format:'card'});
+    return found?.verified?{...found,quad:found.quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))}:null;
+   };
+   return choose(rough,neural,audit(rough),audit(neural),w,h);
+  }finally{c.width=c.height=1;}
+ }
+ // Align the replacement to the legacy corner order, preserving the
+ // document's existing rotation convention. Never reorder output pages.
+ function align(q,reference,w,h){
+  if(!reference)return q;
+  let best=null,score=Infinity;
+  for(const a of [q,q.slice().reverse()])for(let i=0;i<4;i++){
+   const p=a.slice(i).concat(a.slice(0,i)),cost=p.reduce((s,z,j)=>s+dist(z,reference[j],w,h),0);
+   if(cost<score){best=p;score=cost;}
+  }
+  return best;
+ }
+ async function propose(source,rough=null,{format='card'}={}){
+  if(format!=='card'||!source?.width||!source?.height)return null;
+  try{
+   const originalSeed=rough?order(rough):null;
+   if(rough&&!safe(originalSeed))return null;
+   // The single-quad model cannot prove how many documents are present.
+   // Whole-frame inference is accepted only with one independent contour
+   // consensus group; for multiple groups use a separate bounded ROI.
+   let seed=originalSeed;
+   const n=await window.DocFixNeuralEdges?.propose?.(source,seed,{format});
+   const neural=order(n?.quad);if(!safe(neural))return null;
+   if(!seed){
+    const group=await window.DocFixOpenCV?.detect?.(source);
+    if(group?.length!==1||group[0].methods?.length<2)return null;
+    seed=order(group[0].quad);
+   }
+   if(!compatible(seed,neural,source.width,source.height))return null;
+   const result=auditSeeds(source,seed,neural);
+   if(!result)return null;
+   return {...result,quad:align(result.quad,rough,source.width,source.height),
+    confidence:Math.min(.75,Number(n.confidence)||.65)};
+  }catch(error){return null;}
+ }
+ window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,version:'vision-v1-offline'});
+})();
