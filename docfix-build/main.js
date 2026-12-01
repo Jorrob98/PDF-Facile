@@ -249,6 +249,7 @@ async function runSelfTest(){
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
+        {
         // A mobile UI full-screen image is one source page, even when
         // repeated text boxes resemble card-shaped contours.
         const screen=document.createElement('canvas');screen.width=600;screen.height=1300;
@@ -265,6 +266,7 @@ async function runSelfTest(){
         const tall=document.createElement('canvas');tall.width=600;tall.height=1300;
         const tg0=tall.getContext('2d');tg0.fillStyle='#af7d4e';tg0.fillRect(0,0,600,1300);tg0.fillStyle='#c9dcdf';tg0.fillRect(75,380,450,280);
         out.screenshotTallPhotoSafe=window.DocFixDesktopDiagnostics.probableMobileScreenshot(tall)===false;
+        }
 
         out.opencvSingle=cvOne.length===1&&cvOne[0].needsReview===true;
         out.opencvPair=cvTwo.length===2&&cvTwo.every(x=>x.needsReview===true&&x.physicallyVerified===false);
