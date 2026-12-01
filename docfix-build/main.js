@@ -250,6 +250,36 @@ async function runSelfTest(){
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
         {
+         // Anonymous synthetic geometry, no personal document pixels.
+         const make=left=>{
+          const c=document.createElement('canvas');c.width=900;c.height=1600;
+          const g=c.getContext('2d');g.fillStyle='#775b49';g.fillRect(0,0,900,1600);
+          const x=left?5:38;g.fillStyle='#c1d5df';g.fillRect(x,600,860,540);
+          g.fillStyle='#4b4d50';for(let j=0;j<3;j++)g.fillRect(x+40,960+j*40,770,8);
+          g.fillStyle='#ddd';g.fillRect(0,1410,900,190);return c;
+         };
+         const one=[];
+         for(const left of [true,false]){
+          const c=make(left),p=window.DocFixWoodSingle.detectNearFrame(c);
+          const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+          const rows=await window.DocFixDesktopDiagnostics.makeImageEntries(new File([blob],'fixture.png',{type:'image/png'}),1,1,{documentMode:'auto'});
+          one.push(!!p&&rows.length===1&&rows[0].manualPending===true&&rows[0].cropVerified===false&&rows[0].singleNearFrameProtected===true&&rows[0].rotation===0);
+         }
+         out.permitNearFrame=one.every(Boolean);
+         const two=document.createElement('canvas');two.width=700;two.height=900;const g=two.getContext('2d');
+         g.fillStyle='#614332';g.fillRect(0,0,700,900);
+         for(const x of [70,380]){g.fillStyle='#b9d1db';g.fillRect(x,220,250,410);g.fillStyle='#343942';for(let j=0;j<5;j++)g.fillRect(x+35,285+j*40,180,8);}
+         out.permitRealSidewaysPair=window.DocFixSidewaysPair.detect(two)?.cards?.length===2;
+         const o=window.DocFixOCRMax,id='Z12345678';
+         const digit=[...id].reduce((n,c,i)=>n+(c>='0'&&c<='9'?Number(c):c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10;
+         const line='CRITA'+id+digit+'<'.repeat(15),bad='CRITA'+id+((digit+1)%10)+'<'.repeat(15);
+         const text=[line,'8001014M3012310ITA'+'<'.repeat(11)+'0',('TEST<<FIXTURE'+'<'.repeat(30)).slice(0,30)].join('\\n');
+         const front=o.permitEvidence('PERMESSO DI SOGGIORNO RESIDENCE PERMIT',.75),back=o.permitEvidence(text,.75);
+         out.permitMrzThreeRows=front?.side==='fronte'&&back?.side==='retro'&&o.permitMrzLine(line)===id&&o.permitMrzLine(bad)===null&&o.permitEvidence(line,.95)===null;
+         const entry=(h,num)=>({manualPending:true,ocrResult:{documentHint:h,permitIdentifier:num,confidence:.85}});
+         out.permitExactAssociation=o.pairHints([entry(front,id),entry(back,id)]).size===2&&o.pairHints([entry(front,id),entry(back,'Z87654321')]).size===0&&o.pairHints([entry(front,id),entry(front,id),entry(back,id)]).size===0;
+        }
+        {
          const result=[];
          for(const count of [0,1,2,3]){
           const c=document.createElement('canvas');c.width=640;c.height=880;const g=c.getContext('2d');g.fillStyle='#eee';g.fillRect(0,0,c.width,c.height);
