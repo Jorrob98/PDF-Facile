@@ -124,14 +124,22 @@
      }
      last={f,d};
     }
-    if(best)points.push({t:t*L,pos:best.pos});
+    if(best)points.push({t:t*L,pos:best.pos,jump:best.s});
    }
    if(points.length<34)return null;
    const fit=fitSide(points,L,{start:0,length:L,rough:0,oriented:true});
    if(!fit||fit.error>.9||fit.count<34)return null;
    const residuals=points.map(p=>p.pos-fit.a*p.t-fit.b);
    if(residuals.some(v=>Math.abs(v)>2.0))return null;
-   const margin=.75;
+   // Broad/ambiguous transitions do not establish the true plastic edge.
+   const jumps=points.map(p=>p.jump).sort((a,b)=>a-b);
+   if(jumps[Math.floor(jumps.length/2)]<.40)return null;
+   // Robust fitting can ignore real outward evidence and extrapolate a line
+   // through the card at either endpoint. Cover that observed uncertainty;
+   // if more than a narrow margin is required, retain the original instead.
+   const outward=Math.max(0,-Math.min(...residuals));
+   const margin=Math.max(.75,.55+outward+Math.abs(fit.a)*L*.09);
+   if(margin>1.5)return null;
    lines.push({a:{x:a.x+nx*(fit.b-margin)+.5,y:a.y+ny*(fit.b-margin)+.5},
     b:{x:b.x+nx*(fit.a*L+fit.b-margin)+.5,y:b.y+ny*(fit.a*L+fit.b-margin)+.5}});
   }
