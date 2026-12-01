@@ -1098,7 +1098,31 @@ let libPromise=null;
 function script(url){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>reject(new Error('Componente PDF locale non disponibile.'));document.head.appendChild(s)})}
 async function pdfLib(){if(window.PDFLib)return window.PDFLib;if(!libPromise)libPromise=script('./vendor/pdf-lib/pdf-lib.min.js').then(()=>window.PDFLib).catch(e=>{libPromise=null;throw e});return libPromise}
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
-async function imageCanvas(file,pagesInBatch=1){let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'});}catch(_){bmp=await new Promise((res,rej)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(url);res(img)};img.onerror=()=>{URL.revokeObjectURL(url);rej(Error('Immagine illeggibile'))};img.src=url})}const ratio=window.DocFixGroup3.inputScale(bmp.width,bmp.height,window.DocFixGroup3.pixelBudget(pagesInBatch)),c=canvas(bmp.width*ratio,bmp.height*ratio);c.docfixDownscaled=ratio<.999;const g=c.getContext('2d',{alpha:false});g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return c}
+async function imageCanvas(file,pagesInBatch=1){
+ let bmp=null,late=false;
+ try{
+  try{
+   const decoding=createImageBitmap(file,{imageOrientation:'from-image'}).then(result=>{
+    if(late){result.close?.();throw Error('Decodifica superata');}return result;
+   });
+   bmp=await deadline(decoding,18000);
+  }catch(_){
+   late=true;
+   bmp=await new Promise((resolve,reject)=>{
+    const img=new Image(),url=URL.createObjectURL(file);let settled=false;
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);img.onload=img.onerror=null;URL.revokeObjectURL(url);
+     if(error){img.src='';reject(error);}else resolve(img);};
+    const timer=setTimeout(()=>finish(Error('Immagine non decodificata entro il limite')),12000);
+    img.onload=()=>finish(null);img.onerror=()=>finish(Error('Immagine illeggibile'));img.src=url;
+   });
+  }
+  if(!bmp.width||!bmp.height)throw Error('Immagine senza dimensioni valide');
+  const ratio=window.DocFixGroup3.inputScale(bmp.width,bmp.height,window.DocFixGroup3.pixelBudget(pagesInBatch)),c=canvas(bmp.width*ratio,bmp.height*ratio);
+  c.docfixDownscaled=ratio<.999;
+  try{const g=c.getContext('2d',{alpha:false});g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(bmp,0,0,c.width,c.height);return c;}
+  catch(error){c.width=c.height=1;throw error;}
+ }finally{bmp?.close?.();}
+}
 function rotate(c,deg){const q=((deg%360)+360)%360;if(!q)return c;const n=canvas(q%180?c.height:c.width,q%180?c.width:c.height),g=n.getContext('2d');g.translate(n.width/2,n.height/2);g.rotate(q*Math.PI/180);g.drawImage(c,-c.width/2,-c.height/2);return n}
 function crop(c,b){const out=canvas(c.width*(b.x1-b.x0),c.height*(b.y1-b.y0));out.getContext('2d').drawImage(c,c.width*b.x0,c.height*b.y0,c.width*(b.x1-b.x0),c.height*(b.y1-b.y0),0,0,out.width,out.height);return out}
 function withResizedCanvas(original,maxSide,process){
@@ -1129,7 +1153,7 @@ function textLines(c){/* Orientation heuristic: only 90/270 distinction. Never g
 // OSD is optional, runs on the user's device, and never uploads images. When offline or
 // when the result is uncertain, we show a review warning rather than guessing 180 degrees.
 let tesseractPromise=null,osdUnavailable=false;
-const deadline=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Tempo massimo di riconoscimento superato')),ms))]);
+const deadline=(promise,ms)=>{let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Tempo massimo di riconoscimento superato')),ms)})]).finally(()=>clearTimeout(timer));};
 async function osdWorker(){
  if(osdUnavailable)throw Error('Riconoscimento orientamento locale non disponibile');
  if(!tesseractPromise)tesseractPromise=deadline((async()=>{
@@ -2995,6 +3019,7 @@ function addFiles(files){
  for(const f of incoming){
   if(!supported(f)){note('«'+f.name+'»: formato non supportato (usa JPG, PNG, WebP, PDF).');rejected++;continue}
   if(sourceFiles.some(s=>sameSelectedFile(s.file,f))){note('«'+f.name+'»: file già caricato in questa pratica, duplicato ignorato.');rejected++;continue}
+  if(!f.size){note('«'+f.name+'»: file vuoto, impossibile elaborarlo.');rejected++;continue;}
   if(f.size>LIMIT){note('«'+f.name+'»: oltre il limite di 45 MB.');rejected++;continue}
   if(sourceFiles.length>=MAX_FILES){note('«'+f.name+'»: limite di 12 file raggiunto. Elimina prima una pagina o avvia una nuova pratica.');rejected++;continue}
   if(sourceFiles.reduce((n,s)=>n+s.file.size,0)+f.size>MAX_TOTAL){note('«'+f.name+'»: limite totale di 100 MB raggiunto.');rejected++;continue}
@@ -3378,7 +3403,7 @@ async function exportPdf(){
   try{
    const blob=await exportRasterOffline(pages);
    downloadBlob(blob,pages,false,'DocFix-ORIGINALI-bordi-da-verificare.pdf');
-   status('PDF salvato: '+pages.length+' originali senza ritagli · '+fmt(blob.size)+'.');
+   status('PDF salvato: '+pages.length+' originali senza ritagli · '+fmt(blob.size)+(failedSources.length?' · PARZIALE: '+failedSources.length+' file non elaborati':'')+'.');
    note('PDF originali senza ritagli: nessun bordo è stato eliminato. Per il PDF rifinito usa Correggi e conferma i quattro angoli.');
   }catch(error){
    status('Salvataggio degli originali non riuscito: '+String(error?.message||error));
