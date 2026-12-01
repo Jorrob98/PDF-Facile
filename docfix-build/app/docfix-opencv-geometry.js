@@ -36,6 +36,7 @@
  }
  function consensus(candidates){
   const groups=[];
+  if(!Array.isArray(candidates)||candidates.length>320)return [];
   for(const item of candidates.slice().sort((a,b)=>b.score-a.score)){
    const same=groups.find(g=>overlap(g.best.quad,item.quad).iou>=.88&&
     Math.max(...item.quad.map((p,i)=>dist(p,g.best.quad[i])))<.045);
@@ -96,7 +97,7 @@
    const kernel=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(3,3)));
    cv.cvtColor(rgba,gray,cv.COLOR_RGBA2GRAY);
    cv.GaussianBlur(gray,blur,new cv.Size(5,5),0);
-   const candidates=[];
+   const candidates=[];let nearFrameCard=false;
    function collect(input,family){
     const contours=new cv.MatVector(),hierarchy=new cv.Mat();
     try{
@@ -104,6 +105,7 @@
      for(let i=0;i<contours.size();i++){
       const contour=contours.get(i),approx=new cv.Mat();
       try{
+       if(candidates.length>=320)break;
        const a=Math.abs(cv.contourArea(contour));if(a<w*h*.035||a>w*h*.89)continue;
        const length=cv.arcLength(contour,true);
        for(const epsilon of [.012,.022,.035]){
@@ -111,11 +113,34 @@
         if(approx.rows!==4||!cv.isContourConvex(approx))continue;
         const pts=[];for(let j=0;j<4;j++)pts.push({x:approx.data32S[2*j]/w,y:approx.data32S[2*j+1]/h});
         const q=ordered(pts);
-        if(!q||q.some(p=>p.x<.012||p.x>.988||p.y<.012||p.y>.988))continue;
+        if(!q)continue;
         const lens=q.map((p,j)=>Math.hypot((p.x-q[(j+1)%4].x)*w,(p.y-q[(j+1)%4].y)*h));
         const shape=Math.max((lens[0]+lens[2])/(lens[1]+lens[3]),(lens[1]+lens[3])/(lens[0]+lens[2]));
         if(shape<1.34||shape>1.98||Math.min(...lens)<65||area(q)*w*h/a<.85||area(q)*w*h/a>1.18)continue;
-        const audit=window.DocFixQuadAudit?.inspectRGBA?.(rgba.data,w,h,q,{format:'card'});
+        // A plausible second card near the frame must not silently disappear.
+        // Do not change the existing 1.2% exterior sampling guard.
+        if(q.some(p=>p.x<.012||p.x>.988||p.y<.012||p.y>.988)){
+         if(a/(w*h)>=.095&&q.filter(p=>p.x<.012||p.x>.988||p.y<.012||p.y>.988).length<=2)
+          nearFrameCard=true;
+         continue;
+        }
+        // Audit a bounded region around the candidate. A single physical card
+        // in a group can be smaller than the global audit's 9.5% area limit.
+        // The audit still uses its unchanged geometry and contrast thresholds,
+        // now in the local ROI rather than the entire group photograph.
+        let audit;
+        const x0=Math.max(0,Math.floor(Math.min(...q.map(p=>p.x*w)))-24);
+        const y0=Math.max(0,Math.floor(Math.min(...q.map(p=>p.y*h)))-24);
+        const x1=Math.min(w,Math.ceil(Math.max(...q.map(p=>p.x*w)))+24);
+        const y1=Math.min(h,Math.ceil(Math.max(...q.map(p=>p.y*h)))+24);
+        const rw=x1-x0,rh=y1-y0;
+        if(rw<90||rh<90)continue;
+        if(area(q)<.095){
+         const region=g.getImageData(x0,y0,rw,rh);
+         const local=q.map(p=>({x:(p.x*w-x0)/rw,y:(p.y*h-y0)/rh}));
+         audit=window.DocFixQuadAudit?.inspectRGBA?.(region.data,rw,rh,local,{format:'card'});
+         if(audit?.quad)audit={...audit,quad:audit.quad.map(p=>({x:(p.x*rw+x0)/w,y:(p.y*rh+y0)/h}))};
+        }else audit=window.DocFixQuadAudit?.inspectRGBA?.(rgba.data,w,h,q,{format:'card'});
         if(!audit?.verified||audit.support?.sidesOk!==4)continue;
         // The contour remains the candidate; audit is independent evidence
         // and must agree closely. It never grants PDF approval here.
@@ -136,6 +161,17 @@
     try{cv.GaussianBlur(ch,blur,new cv.Size(5,5),0);cv.Canny(blur,mask,12,35);
      cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);collect(mask,'chromatic');}finally{ch.delete();}
    }
+   // Retry with illumination-adaptive threshold only if the independent
+   // global methods could not establish a coherent group. Retain the same
+   // independent physical audit; never count repeated thresholds as families.
+   if(!nearFrameCard&&!consensus(candidates).length){
+    cv.GaussianBlur(gray,blur,new cv.Size(5,5),0);
+    cv.adaptiveThreshold(blur,mask,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY,31,5);
+    cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);
+    collect(mask,'luminance');
+    cv.bitwise_not(mask,mask);collect(mask,'luminance');
+   }
+   if(nearFrameCard)return [];
    return consensus(candidates).map(x=>({...x,physicallyVerified:false,needsReview:true,method:'OpenCV locale / consenso '+x.methods.join('+')}));
   }finally{for(const m of owned.reverse()){try{m.delete();}catch{}}c.width=c.height=1;}
  }
