@@ -919,6 +919,7 @@ const zone=$('dropzone'),picker=$('picker'),cards=$('cards'),workspace=$('worksp
 const LIMIT=45*1048576,MAX_PAGES=40,MAX_FILES=12,MAX_TOTAL=100*1048576;
 let entries=[],sourceFiles=[],pending=[],activeSource=null,sourceBytes=0,busy=false,processing=false,exporting=false,sequence=0,currentURL=null,nextSourceId=1,nextLoadBatch=1;
 let completedInBatch=0,totalInBatch=0,lastRemoved=null,lastPdfSize=null,dragSource=-1,manuallyOrdered=false,emergencyExporting=false;
+let failedSources=[];
 const wait=()=>new Promise(r=>setTimeout(r,0));
 const fmt=n=>n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(2)+' MB';
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -926,11 +927,12 @@ function status(s){$('status').textContent=s}
 function progress(i,total){$('progress-wrap').hidden=false;$('progress-bar').style.width=Math.round(i/Math.max(1,total)*100)+'%'}
 function note(s){const el=$('warnings');el.hidden=false;const p=document.createElement('div');p.textContent=s;el.appendChild(p)}
 function availablePages(){return entries.filter(e=>e.processed?.width>0&&e.processed?.height>0)}
-function partialSet(){return twoByTwoState().incomplete||threeByTwoState().incomplete}
+function partialSet(){return failedSources.length>0||twoByTwoState().incomplete||threeByTwoState().incomplete}
 function syncActions(){
  sourceBytes=sourceFiles.reduce((sum,s)=>sum+s.file.size,0);
  const setState=twoByTwoState(),setThree=threeByTwoState();
- const available=availablePages(),incomplete=setState.incomplete||setThree.incomplete;
+ const available=availablePages(),incomplete=failedSources.length>0||setState.incomplete||setThree.incomplete;
+ updateFailedControls();
  // Missing cards are a WARNING, not a permanent lock on the user's PDF.
  // Never export while pages are still being added via the main workflow.
  dl.disabled=busy||exporting||emergencyExporting||pending.length>0||available.length===0||available.length!==entries.length;
@@ -952,11 +954,115 @@ function syncActions(){
  $('reverse-files').textContent=pairedSet?'↔ Scambia fronte/retro':'↕ Inverti ordine file';
  $('sizes').textContent='Originali: '+fmt(sourceBytes)+(lastPdfSize!==null?' · Ultimo PDF: '+fmt(lastPdfSize):' · Il PDF viene creato quando premi Scarica.');
 }
+// The optional desktop bridge persists encrypted original files, not
+// processed canvases or OCR results. A recovered practice is reprocessed;
+// manual edits must be rechecked. Only the user's current draft is kept.
+const recovery=window.DocFixRecovery;
+let recoveryReady=!recovery,recoveryEnabled=false,recoveryPending=false,recoveryChain=Promise.resolve(),recoveryEpoch=0;
+let savedHashes=new Set();
+const restoredModes=new WeakMap(),restoredHashes=new WeakMap();
+async function recoveryCall(method,...args){
+ const result=await recovery[method](...args);
+ if(!result?.ok)throw Error(result?.error||'Ripristino locale non disponibile');
+ return result.value;
+}
+function checkpointSources(){
+ if(!recoveryEnabled||recoveryPending)return Promise.resolve();
+ const epoch=++recoveryEpoch,list=sourceFiles.slice();
+ recoveryChain=recoveryChain.catch(()=>{}).then(async()=>{
+  if(epoch!==recoveryEpoch)return;
+  if(!list.length){await recoveryCall('clear');savedHashes.clear();return;}
+  const manifest=[];
+  for(const item of list){
+   if(epoch!==recoveryEpoch)return;
+   let id=item.recoveryHash;
+   if(!id||!savedHashes.has(id))id=await recoveryCall('store',await item.file.arrayBuffer());
+   item.recoveryHash=id;
+   manifest.push({hash:id,name:item.file.name,size:item.file.size,type:item.file.type,
+    lastModified:item.file.lastModified,mode:item.documentMode});
+  }
+  if(epoch!==recoveryEpoch)return;
+  await recoveryCall('commit',manifest);savedHashes=new Set(manifest.map(x=>x.hash));
+ }).catch(error=>{note('Copia di ripristino non aggiornata: '+String(error?.message||error)+'. Conserva i file originali.');});
+ return recoveryChain;
+}
+const recoveryPanel=document.createElement('div');
+recoveryPanel.hidden=true;recoveryPanel.style.cssText='padding:12px;margin:12px 0;border:1px solid #b6c7d0;border-radius:10px;background:#fff';
+zone.parentNode.insertBefore(recoveryPanel,zone);
+function recoveryChoice(text,actions){
+ recoveryPanel.replaceChildren();recoveryPanel.hidden=false;
+ const p=document.createElement('p');p.textContent=text;recoveryPanel.appendChild(p);
+ for(const [label,action] of actions){
+  const button=document.createElement('button');button.type='button';button.textContent=label;
+  button.style.marginRight='8px';button.onclick=action;recoveryPanel.appendChild(button);
+ }
+}
+async function inspectRecovery(){
+ if(!recovery)return;
+ try{
+  const draft=await recoveryCall('list');
+  recoveryEnabled=draft?.available===true;
+  if(!recoveryEnabled||!draft.items?.length){recoveryReady=true;return;}
+  recoveryPending=true;recoveryReady=true;savedHashes=new Set(draft.items.map(x=>x.hash));
+  recoveryChoice('È disponibile una copia locale cifrata di '+draft.items.length+' file originali. Ripristina la pratica e rielabora i documenti; le correzioni manuali non vengono recuperate.',[
+   ['Ripristina pratica',async()=>{
+    recoveryPanel.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{
+     const files=[];
+     for(const item of draft.items){
+      const bytes=await recoveryCall('read',item.hash);
+      const f=new File([bytes],item.name,{type:item.type,lastModified:item.lastModified});
+      restoredModes.set(f,item.mode);restoredHashes.set(f,item.hash);files.push(f);
+     }
+     recoveryPending=false;recoveryPanel.hidden=true;addFiles(files);
+     note('Originali ripristinati. Controlla nuovamente ritagli e ordine delle pagine.');
+    }catch(error){recoveryPanel.querySelectorAll('button').forEach(b=>b.disabled=false);status('Ripristino non riuscito: '+String(error?.message||error));}
+   }],
+   ['Elimina copia e inizia',async()=>{
+    if(!confirm('Eliminare la copia cifrata della pratica precedente? I file originali sul PC non saranno modificati.'))return;
+    try{await recoveryCall('clear');savedHashes.clear();recoveryPending=false;recoveryPanel.hidden=true;}
+    catch(error){status('Copia non eliminata: '+String(error?.message||error));}
+   }]
+  ]);
+ }catch(error){
+  recoveryReady=true;recoveryEnabled=false;
+  recoveryChoice('Non riesco ad aprire la copia locale di ripristino. Nessun file originale sul PC è stato modificato.',[
+   ['Continua senza ripristino',()=>{recoveryPanel.hidden=true;}]
+  ]);
+ }
+}
+void inspectRecovery();
+const failedPanel=document.createElement('div');
+failedPanel.hidden=true;failedPanel.style.cssText='padding:12px;border:1px solid #b6c7d0;border-radius:10px;margin:8px 0';
+workspace.prepend(failedPanel);
+function updateFailedControls(){
+ failedPanel.hidden=!failedSources.length;
+ if(!failedSources.length){failedPanel.replaceChildren();return;}
+ failedPanel.replaceChildren();
+ const label=document.createElement('p');
+ label.textContent=failedSources.length+' file non elaborati. Gli originali sono ancora in questa pratica.';
+ failedPanel.appendChild(label);
+ const retry=document.createElement('button');retry.type='button';retry.textContent='Riprova file non elaborati';retry.disabled=busy||exporting||emergencyExporting;
+ retry.onclick=()=>{pending.push(...failedSources);failedSources=[];repaint();if(pending.length)void drainPending();};
+ const discard=document.createElement('button');discard.type='button';discard.textContent='Escludi file non elaborati';discard.disabled=busy||exporting||emergencyExporting;
+ discard.onclick=()=>{
+  if(!confirm('Escludere questi file dalla pratica? Gli originali sul PC restano invariati.'))return;
+  const ids=new Set(failedSources.map(x=>x.id));sourceFiles=sourceFiles.filter(x=>!ids.has(x.id));
+  failedSources=[];repaint();void checkpointSources();
+ };
+ failedPanel.append(retry,discard);
+}
+async function fileDigest(file){
+ if(!globalThis.crypto?.subtle)return null;
+ const buffer=await file.arrayBuffer(),digest=await crypto.subtle.digest('SHA-256',buffer);
+ return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+}
 function reset(){
  if(exporting||emergencyExporting){status('Sto completando il PDF: apri una nuova pratica dopo il salvataggio.');return;}
+ if(recoveryPending){status('Scegli prima se ripristinare o eliminare la pratica precedente.');return;}
  if(!$('editor').hidden)closeCorrection();
- document.body.classList.remove('has-document');sequence++;document.dispatchEvent(new CustomEvent('docfix:reset'));entries=[];sourceFiles=[];pending=[];activeSource=null;sourceBytes=0;busy=false;processing=false;exporting=false;completedInBatch=0;totalInBatch=0;nextSourceId=1;nextLoadBatch=1;dragSource=-1;lastRemoved=null;lastPdfSize=null;manuallyOrdered=false;
- cards.replaceChildren();$('warnings').replaceChildren();$('warnings').hidden=true;workspace.hidden=true;$('progress-wrap').hidden=true;dl.disabled=true;$('sizes').textContent='';$('summary').textContent='';$('review-count').textContent='';if(currentURL){URL.revokeObjectURL(currentURL);currentURL=null}picker.value='';$('document-mode').value='auto';zone.hidden=false;syncActions();
+ document.body.classList.remove('has-document');sequence++;document.dispatchEvent(new CustomEvent('docfix:reset'));entries=[];sourceFiles=[];pending=[];failedSources=[];activeSource=null;sourceBytes=0;busy=false;processing=false;exporting=false;completedInBatch=0;totalInBatch=0;nextSourceId=1;nextLoadBatch=1;dragSource=-1;lastRemoved=null;lastPdfSize=null;manuallyOrdered=false;
+ cards.replaceChildren();$('warnings').replaceChildren();$('warnings').hidden=true;workspace.hidden=true;$('progress-wrap').hidden=true;dl.disabled=true;$('sizes').textContent='';$('summary').textContent='';$('review-count').textContent='';if(currentURL){URL.revokeObjectURL(currentURL);currentURL=null}picker.value='';$('document-mode').value='auto';zone.hidden=false;syncActions();void checkpointSources();
 }
 $('reset').onclick=reset;
 const openPicker=()=>picker.click();
@@ -2549,7 +2655,7 @@ function thumb(c){
 function repaint(){cards.replaceChildren();entries.forEach((e,i)=>{
  const item=document.createElement('article');item.className='page-card'+(e.review?' needs-check':'');
  const pv=document.createElement('button');pv.type='button';pv.className='preview';pv.onclick=()=>openCorrection(i);pv.title='Apri pagina '+(i+1)+' per controllarla';
- const img=document.createElement('img');img.src=thumb(e.processed);img.alt='Anteprima pagina '+(i+1);
+ const img=document.createElement('img');try{img.src=thumb(e.processed);}catch(error){e.review=true;e.manualPending=true;e.how='Anteprima non disponibile: conserva originale e ricontrolla la pagina';}img.alt='Anteprima pagina '+(i+1);
  const tag=document.createElement('span');tag.className='tag'+(e.review?' warning':'');tag.textContent=e.geometryReview||e.cropVerified===false?'Bordi da verificare':e.qualityReview?'Qualità da controllare':e.review?'Verifica consigliata':'Elaborata';
  const count=document.createElement('span');count.className='page-number';count.textContent='Pagina '+(i+1);pv.append(img,tag,count);
  const info=document.createElement('div');info.className='card-info';const name=document.createElement('strong');name.textContent=e.pairLabel||('Documento '+(i+1));name.title=e.title;
@@ -2704,10 +2810,10 @@ function duplicateSourcePage(index){
 }
 function moveEntry(from,to){if(busy||from===to||from<0||to<0||from>=entries.length||to>=entries.length)return;
  const [item]=entries.splice(from,1);entries.splice(to,0,item);manuallyOrdered=true;lastPdfSize=null;repaint();status('Ordine delle pagine aggiornato: il PDF seguirà questo ordine.');}
-function discardUnusedSource(id){if(id===activeSource||pending.some(x=>x.id===id)||entries.some(e=>e.sourceIndex===id))return;sourceFiles=sourceFiles.filter(s=>s.id!==id)}
+function discardUnusedSource(id){if(id===activeSource||pending.some(x=>x.id===id)||failedSources.some(x=>x.id===id)||entries.some(e=>e.sourceIndex===id))return;sourceFiles=sourceFiles.filter(s=>s.id!==id)}
 function removeEntry(index){if(busy||index<0||index>=entries.length)return;
  const [entry]=entries.splice(index,1),sourcePosition=sourceFiles.findIndex(s=>s.id===entry.sourceIndex),source=sourceFiles[sourcePosition];
- lastRemoved={entry,index,source,sourcePosition};discardUnusedSource(entry.sourceIndex);lastPdfSize=null;repaint();status('Pagina eliminata. Puoi annullare la rimozione.');}
+ lastRemoved={entry,index,source,sourcePosition};discardUnusedSource(entry.sourceIndex);lastPdfSize=null;repaint();void checkpointSources();status('Pagina eliminata. Puoi annullare la rimozione.');}
 function undoRemove(){if(busy||!lastRemoved)return;const {entry,index,source,sourcePosition}=lastRemoved;
  // Validate every limit before changing either collection. An unsuccessful undo
  // must not leave an orphan source file occupying memory or a source slot.
@@ -2717,7 +2823,7 @@ function undoRemove(){if(busy||!lastRemoved)return;const {entry,index,source,sou
   if(sourceFiles.length>=MAX_FILES||sourceFiles.reduce((a,s)=>a+s.file.size,0)+source.file.size>MAX_TOTAL){note('Impossibile annullare: limite massimo di file raggiunto.');return;}
   sourceFiles.splice(Math.max(0,Math.min(sourcePosition??sourceFiles.length,sourceFiles.length)),0,source);
  }
- entries.splice(Math.min(index,entries.length),0,entry);lastRemoved=null;lastPdfSize=null;repaint();status('Pagina ripristinata.');}
+ entries.splice(Math.min(index,entries.length),0,entry);lastRemoved=null;lastPdfSize=null;repaint();void checkpointSources();status('Pagina ripristinata.');}
 $('undo-remove').onclick=undoRemove;
 function reverseFileOrder(){
  if(busy)return;
@@ -2879,11 +2985,10 @@ $('edit-apply').onclick=()=>{if(editIndex<0)return;if(!window.DocFixScanner.vali
 function sameSelectedFile(a,b){
  // A filename alone is not enough: WhatsApp can reuse it.
  // Require same size, MIME and positive modification date as well.
- return a===b||(a&&b&&a.lastModified>0&&b.lastModified>0
-  &&a.name===b.name&&a.size===b.size&&a.type===b.type
-  &&a.lastModified===b.lastModified);
+ return a===b; // Distinct File objects are compared by exact SHA-256 in the queue.
 }
 function addFiles(files){
+ if(!recoveryReady||recoveryPending){status('Scegli prima se ripristinare o eliminare la pratica precedente.');return;}
  const incoming=orderedIncoming(files);if(!incoming.length)return;
  workspace.hidden=false;document.body.classList.add('has-document');zone.hidden=false;
  let added=0,rejected=0;const batchId=nextLoadBatch++,accepted=[];
@@ -2894,13 +2999,14 @@ function addFiles(files){
   if(sourceFiles.length>=MAX_FILES){note('«'+f.name+'»: limite di 12 file raggiunto. Elimina prima una pagina o avvia una nuova pratica.');rejected++;continue}
   if(sourceFiles.reduce((n,s)=>n+s.file.size,0)+f.size>MAX_TOTAL){note('«'+f.name+'»: limite totale di 100 MB raggiunto.');rejected++;continue}
   if(entries.length+pending.length>=MAX_PAGES){note('«'+f.name+'»: limite di 40 pagine raggiunto.');rejected++;continue}
-  const item={file:f,id:nextSourceId++,batchId,batchPos:accepted.length,batchSize:0,documentMode:documentMode()};accepted.push(item);sourceFiles.push(item);pending.push(item);added++;
+  const item={file:f,id:nextSourceId++,batchId,batchPos:accepted.length,batchSize:0,documentMode:restoredModes.get(f)||documentMode(),recoveryHash:restoredHashes.get(f)||null};accepted.push(item);sourceFiles.push(item);pending.push(item);added++;
  }
  for(const item of accepted)item.batchSize=accepted.length;
  if(added){lastPdfSize=null;dl.disabled=true;if(processing)totalInBatch+=added;status(added+' '+(added===1?'file aggiunto':'file aggiunti')+' alla coda. Puoi aggiungere altre foto; il PDF aspetta tutti i file.');}
  else if(rejected)status('Nessun nuovo file aggiunto. Controlla gli avvisi.');
  repaint();syncActions();
- if(!processing&&!exporting&&pending.length)void drainPending();
+ if(added)void checkpointSources().then(()=>{if(!processing&&!exporting&&pending.length)void drainPending();});
+ else if(!processing&&!exporting&&pending.length)void drainPending();
 }
 // Pure, testable ordering decision. Fail explicitly when evidence is ambiguous.
 function planSixCardOrder(group){
@@ -3085,6 +3191,17 @@ async function drainPending(){
    try{
     // The source id is global across all selections: two different PDFs
     // must never share the same pdf-lib copy-source cache key.
+    // Never discard different content solely because filenames, timestamps
+    // or dimensions coincide. Exact duplicates already successfully imported
+    // are skipped, but a failed first copy does not suppress a later one.
+    if(!item.contentHash)try{item.contentHash=item.recoveryHash||await fileDigest(f);}catch{}
+    if(token!==sequence)return;
+    const duplicate=item.contentHash&&sourceFiles.some(s=>s.id!==item.id&&
+     s.contentHash===item.contentHash&&entries.some(e=>e.sourceIndex===s.id));
+    if(duplicate){
+     note('«'+f.name+'»: contenuto identico a un file già elaborato; duplicato ignorato.');
+     sourceFiles=sourceFiles.filter(s=>s.id!==item.id);void checkpointSources();continue;
+    }
     const batch=(/\.pdf$/i.test(f.name)||f.type==='application/pdf')
       ?await makePdfEntries(f,item.id,token)
       :await makeImageEntries(f,item.id,Math.max(1,entries.length+pending.length+1),item);
@@ -3099,7 +3216,7 @@ async function drainPending(){
    }catch(err){
     if(token!==sequence)return;
     note('«'+f.name+'»: '+String(err?.message||err));
-    sourceFiles=sourceFiles.filter(s=>s.id!==item.id);
+    if(!failedSources.some(s=>s.id===item.id))failedSources.push(item);
    }finally{if(token===sequence){activeSource=null;completedInBatch++;progress(completedInBatch,totalInBatch);repaint();await wait()}}
   }
  }finally{
@@ -3110,7 +3227,8 @@ async function drainPending(){
    const sixGrouped=manuallyOrdered?false:regroupSixCards();
    processing=false;busy=false;activeSource=null;$('progress-wrap').hidden=true;
    const setState=twoByTwoState(),setThree=threeByTwoState();
-   if(setThree.incomplete)status('Set incompleto '+setThree.count+'/6 · mancano '+(6-setThree.count)+' tessere: controlla le foto.');
+   if(failedSources.length)status('Elaborazione conclusa con '+failedSources.length+' file non elaborati. Riprova o escludili esplicitamente; il PDF disponibile è parziale.');
+   else if(setThree.incomplete)status('Set incompleto '+setThree.count+'/6 · mancano '+(6-setThree.count)+' tessere: controlla le foto.');
    else if(setThree.complete){
     if(manuallyOrdered){status('Set completo 6/6 · ordine manuale conservato nel PDF.');}
     else {const six=planSixCardOrder(entries.filter(e=>e.threeUp&&e.splitCount===3));
