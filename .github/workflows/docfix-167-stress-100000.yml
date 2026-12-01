@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check previous 600-case regressions, corner safety, and PDF fidelity
+      - name: Check regressions after third-cycle photometric uncertainty and screenshot guards
         working-directory: docfix-build
         run: |
           set -euo pipefail
