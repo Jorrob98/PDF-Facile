@@ -35,6 +35,13 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Bundle vendor runtime
         run: npm run prepare-vendor
+      - name: Export only public app code and bundled engines for private offline QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-167-offline-app-for-local-qa
+          path: docfix-build/app/
+          retention-days: 1
+          if-no-files-found: error
       - name: Regressions without network processing
         shell: pwsh
         run: |
