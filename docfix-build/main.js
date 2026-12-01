@@ -249,6 +249,23 @@ async function runSelfTest(){
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
+        // A mobile UI full-screen image is one source page, even when
+        // repeated text boxes resemble card-shaped contours.
+        const screen=document.createElement('canvas');screen.width=600;screen.height=1300;
+        const sg=screen.getContext('2d');sg.fillStyle='#fff';sg.fillRect(0,0,600,1300);
+        sg.fillStyle='#222';sg.fillRect(24,15,68,16);sg.fillRect(516,15,50,16);
+        sg.fillStyle='#54738a';sg.fillRect(0,90,600,370);
+        for(let y=520;y<1180;y+=100){sg.fillStyle='#e2e8eb';sg.fillRect(22,y,556,48);sg.fillStyle='#54575b';sg.fillRect(35,y+18,200,7);}
+        const sf=await new Promise(resolve=>screen.toBlob(resolve,'image/jpeg',.91));
+        const se=await window.DocFixDesktopDiagnostics.makeImageEntries(new File([sf],'qa-screen.jpg',{type:'image/jpeg'}),42,1,{documentMode:'auto'});
+        out.screenshotGuard=se.length===1&&se[0].screenshotProtected===true&&se[0].processed===se[0].original;
+        out.screenshotNotPhoto=window.DocFixDesktopDiagnostics.probableMobileScreenshot(cvFixture('#234b79',2))===false;
+        // A tall real-photo-like canvas with non-white margins also must not
+        // be classified as a screenshot just by its proportions.
+        const tall=document.createElement('canvas');tall.width=600;tall.height=1300;
+        const tg0=tall.getContext('2d');tg0.fillStyle='#af7d4e';tg0.fillRect(0,0,600,1300);tg0.fillStyle='#c9dcdf';tg0.fillRect(75,380,450,280);
+        out.screenshotTallPhotoSafe=window.DocFixDesktopDiagnostics.probableMobileScreenshot(tall)===false;
+
         out.opencvSingle=cvOne.length===1&&cvOne[0].needsReview===true;
         out.opencvPair=cvTwo.length===2&&cvTwo.every(x=>x.needsReview===true&&x.physicallyVerified===false);
         console.warn('DOCFIX_OPENCV_QA '+JSON.stringify({single:cvOne.length,pair:cvTwo.length,nearFrame:cvNear.length}));
