@@ -3,7 +3,7 @@ const {app,BrowserWindow,Menu,shell,session,dialog,ipcMain,safeStorage}=require(
 const http=require('http'),https=require('https'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {spawn}=require('child_process');
 const {registerOcrHandlers}=require('./ocr-cloud-main');
-const {registerRecovery}=require('./app/recovery-main.cjs');
+const {registerRecovery,createVault}=require('./app/recovery-main.cjs');
 
 let server=null, mainWindow=null, logFile=null, quitting=false, pendingSecondInstance=false, updateReceiptStatus=null;
 const SELF_TEST=process.argv.includes('--self-test');
@@ -513,6 +513,17 @@ async function runSelfTest(){
         return out;
       })()
     `,true);
+    if(process.platform==='win32'){
+     const dir=await fs.promises.mkdtemp(path.join(require('node:os').tmpdir(),'docfix-recovery-native-'));
+     const options={available:()=>safeStorage.isEncryptionAvailable(),seal:x=>safeStorage.encryptString(x),unseal:x=>safeStorage.decryptString(x)};
+     try{
+      const payload=Buffer.from('DOCFIX synthetic encrypted recovery');
+      const v=createVault(dir,options),id=await v.store(payload);
+      await v.commit([{hash:id,name:'fixture.pdf',size:payload.length,type:'application/pdf',lastModified:1,mode:'page'}]);
+      const reopen=createVault(dir,options),draft=await reopen.list();
+      result.recoveryNative=draft.items.length===1&&Buffer.from(await reopen.read(id)).equals(payload);
+     }finally{await fs.promises.rm(dir,{recursive:true,force:true});}
+    }
     const failed=Object.entries(result).filter(([,v])=>v!==true);
     log('SELF_TEST_RESULT',JSON.stringify(result));
     if(failed.length)throw new Error('Self-test fallito: '+failed.map(([k])=>k).join(', '));
