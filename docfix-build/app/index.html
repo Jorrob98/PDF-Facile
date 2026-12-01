@@ -1425,7 +1425,7 @@ async function photoNormalize(original){
    try{
     neural=await window.DocFixVisionSupervisor?.propose?.(original,
      candidate?.status==='found'&&scan.validQuad(candidate.quad)?candidate.quad:null,
-     {format:'card'})||null;
+     {format:'card',allowProvisionalFallback:true})||null;
     if(neural?.quad&&(!candidate||candidate.status!=='found'||!scan.validQuad(candidate.quad)))
      candidate={...neural,status:'found',cardLikely:true};
    }catch(error){errors.push('AI locale: '+String(error?.message||error));}
@@ -1460,7 +1460,7 @@ async function photoNormalize(original){
     confidence=pickedFit?.confidence||candidate.confidence||.67;
     cardLikely=true;review=true;previewOnly=true;
     how=neural?.quad&&!fitted?.quad&&!consensus?.quad
-      ?'Visione locale: contorni neurali e fisici concordanti · ANTEPRIMA da verificare · conferma prima del PDF'
+      ?(neural.agreement?'Visione locale: contorni neurali e fisici concordanti':'AI locale: proposta non confermata da più metodi')+' · ANTEPRIMA da verificare · conferma prima del PDF'
       :consensus?.quad
       ?'Quattro bordi esterni rifiniti con verifica incrociata · ANTEPRIMA da verificare · conferma i 4 angoli prima del PDF'
       :fitted?.quad
@@ -2020,7 +2020,7 @@ async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSaf
  // Do NOT override a perimeter already physically verified by the engine.
  let neural=null;
  if(multiSafe&&!sourceVerified&&cropMode()==='smart'){
-  try{neural=await window.DocFixVisionSupervisor?.propose?.(original,sourceQuad,{format:'card'})||null;}
+  try{neural=await window.DocFixVisionSupervisor?.propose?.(original,sourceQuad,{format:'card',allowProvisionalFallback:conservativeSegment})||null;}
   catch(error){console.warn('DocFix: AI locale su tessera multipla non applicata',error);}
   if(neural?.quad&&scan.validQuad(neural.quad))sourceQuad=neural.quad;
  }
@@ -2035,7 +2035,7 @@ async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSaf
   processed=scan.process(original,{crop:true,quad,rotation:0,filter:'original',strength:0},4200);
   physicalVerified=false;
   confidence=Math.min(.75,confidence);
-  tightMethod=neural?.quad?'Visione locale: contorni concordanti · bordi esterni da confermare':
+  tightMethod=neural?.quad?(neural.agreement?'Visione locale: contorni concordanti':'AI locale: proposta non confermata da più metodi')+' · bordi esterni da confermare':
    'due mappe indipendenti · bordi esterni da verificare';
  }else if(multiSafe&&sourceVerified&&cardKind!=='licence'){
   // Verified physical contours on the untouched original: exactly one perspective warp.
