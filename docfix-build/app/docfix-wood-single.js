@@ -91,5 +91,93 @@
  }
  // A low-exposure proposal still requires independent physical validation.
  function detect(source){return detectAttempt(source,false)||detectAttempt(source,true);}
- window.DocFixWoodSingle=Object.freeze({detect,version:'1.9.67-shadow-proposal'});
+ // A wide, continuous cool/neutral plastic region against a warm tabletop.
+ // Only handle the narrow case that the original singleton detector rejects
+ // near a lateral image edge. A frame-touching outline is NEVER auto-certified.
+ function detectNearFrame(source){
+  if(!source||source.width<320||source.height/source.width<1.25||source.height/source.width>2.45)return null;
+  const scale=Math.min(1,1000/Math.max(source.width,source.height)),w=Math.round(source.width*scale),h=Math.round(source.height*scale);
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  try{
+   const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,0,0,w,h);
+   const d=g.getImageData(0,0,w,h).data,mask=new Uint8Array(w*h),rows=new Uint32Array(h);
+   let warm=new Uint32Array(h);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=(y*w+x)*4,r=d[k],v=d[k+1],b=d[k+2];
+    if(r-v<=8&&r-b<=10&&v>65&&b>65){mask[y*w+x]=1;rows[y]++;}
+    if(r-v>=10&&r-b>=12&&r>45)warm[y]++;
+   }
+   const bands=[];let start=-1;
+   for(let y=0;y<=h;y++){
+    if(y<h&&rows[y]>=w*.62){if(start<0)start=y;}
+    else if(start>=0){bands.push([start,y-1]);start=-1;}
+   }
+   const interior=bands.filter(([a,b])=>b-a>h*.10&&a>h*.03&&b<h*.94);
+   if(interior.length!==1)return null;
+   const [y0,y1]=interior[0],bh=y1-y0+1;
+   if(bh<h*.20||bh>h*.53)return null;
+   // Any second substantial region other than the frame-connected floor is
+   // ambiguous. Require a clear, warm strip on both sides of the card band.
+   if(bands.some(([a,b])=>b-a>h*.07&&a!==y0&&b<h*.98))return null;
+   const strip=Math.round(Math.min(bh*.16,h*.045));
+   if(y0<strip*2||y1+strip*2>=h)return null;
+   const warmStrip=(a,b)=>{let n=0;for(let y=a;y<b;y++)n+=warm[y];return n/((b-a)*w);};
+   if(warmStrip(y0-strip*2,y0-strip)<.76||warmStrip(y1+strip,y1+strip*2)<.76)return null;
+   const median=a=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
+   const scan=(fixed,vertical,start,end,step)=>{
+    for(let i=start;step>0?i<=end:i>=end;i+=step){
+     let n=0;
+     for(let k=0;k<5;k++){
+      const p=i+step*k;if(p<0||p>=(vertical?h:w))break;
+      n+=mask[vertical?p*w+fixed:fixed*w+p];
+     }
+     if(n>=4)return i;
+    }return null;
+   };
+   const left=[],right=[],top=[],bottom=[];
+   for(let j=0;j<35;j++){
+    const y=Math.round(y0+bh*(.14+.72*j/34));
+    const l=scan(y,false,0,w-1,1),r=scan(y,false,w-1,0,-1);
+    if(l!==null&&r!==null&&r-l>w*.72){left.push({t:y,v:l});right.push({t:y,v:r});}
+   }
+   if(left.length<30)return null;
+   const l=median(left.map(p=>p.v)),r=median(right.map(p=>p.v));
+   if(r-l<w*.82||Math.min(l,w-1-r)>w*.026)return null;
+   if((r-l)/bh<1.43||(r-l)/bh>1.82)return null;
+   // A real seam must not run through the central half of the proposed card.
+   // Test material continuity across columns; text and portrait are allowed.
+   let gaps=0;
+   for(let x=Math.round(l+(r-l)*.23);x<r-(r-l)*.23;x++){
+    let n=0;for(let y=Math.round(y0+bh*.10);y<=y1-bh*.10;y++)n+=mask[y*w+x];
+    if(n<bh*.48){if(++gaps>=Math.max(3,Math.round(w*.012)))return null;}else gaps=0;
+   }
+   for(let j=0;j<41;j++){
+    const x=Math.round(l+(r-l)*(.10+.80*j/40));
+    const t=scan(x,true,Math.max(0,y0-strip),Math.min(h-1,y0+Math.round(bh*.10)),1),b=scan(x,true,Math.min(h-1,y1+strip),Math.max(0,y1-Math.round(bh*.10)),-1);
+    if(t!==null&&b!==null){top.push({t:x,v:t});bottom.push({t:x,v:b});}
+   }
+   // Theil-Sen initial fit with independent inlier support, then least squares.
+   const fit=(pts,min)=>{
+    if(pts.length<min)return null;
+    const slopes=[];for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++)if(pts[j].t-pts[i].t>15)slopes.push((pts[j].v-pts[i].v)/(pts[j].t-pts[i].t));
+    if(!slopes.length)return null;
+    let a=median(slopes),b=median(pts.map(p=>p.v-a*p.t));
+    const good=pts.filter(p=>Math.abs(p.v-a*p.t-b)<=2.7);
+    if(good.length<min||good.length/pts.length<.80||Math.abs(a)>.12)return null;
+    const mt=good.reduce((s,p)=>s+p.t,0)/good.length,mv=good.reduce((s,p)=>s+p.v,0)/good.length;
+    a=good.reduce((s,p)=>s+(p.t-mt)*(p.v-mv),0)/Math.max(1,good.reduce((s,p)=>s+(p.t-mt)**2,0));b=mv-a*mt;
+    if(Math.abs(a)>.12)return null;return {a,b};
+   };
+   const t=fit(top,33),b=fit(bottom,33),ll=fit(left,28),rr=fit(right,28);
+   if(!t||!b||!ll||!rr)return null;
+   const edgeMargin=1.5;t.b-=edgeMargin;b.b+=edgeMargin;ll.b-=edgeMargin;rr.b+=edgeMargin;
+   const intersect=(horizontal,vertical)=>{const x=(vertical.a*horizontal.b+vertical.b)/(1-vertical.a*horizontal.a);return {x,y:horizontal.a*x+horizontal.b};};
+   const pixels=[intersect(t,ll),intersect(t,rr),intersect(b,rr),intersect(b,ll)];
+   if(pixels.some(p=>p.x< -w*.035||p.x>w*1.035||p.y<0||p.y>h))return null;
+   const quad=pixels.map(p=>({x:clamp(p.x/w,0,1),y:clamp(p.y/h,0,1)}));
+   const frameContact=pixels.some(p=>p.x<=1||p.x>=w-2);
+   return {quad,strongSingle:true,cardCount:1,confidence:.82,method:'near-frame-continuous-plastic',physicallyVerified:false,review:true,frameContact};
+  }catch(error){return null;}finally{c.width=c.height=1;}
+ }
+ window.DocFixWoodSingle=Object.freeze({detect,detectNearFrame,version:'1.9.67-shadow-proposal'});
 })();
