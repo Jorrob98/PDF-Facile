@@ -34,3 +34,11 @@ copy(path.join(nm,'quadscan','licenses','DocAligner-LICENSE.txt'),
  path.join(ml,'DocAligner-LICENSE.txt'));
 console.log('Vendor locale pronto: OCR italiano + inglese + DocAligner AI offline (nessun CDN).');
 
+
+/* OpenCV WebAssembly packaged locally; no CDN at runtime. */
+const cvRoot=path.join(nm,'@techstark','opencv-js');
+copy(path.join(cvRoot,'dist','opencv.js'),path.join(v,'opencv','opencv.js'));
+for(const f of fs.readdirSync(path.join(cvRoot,'dist'))){if(/\.wasm$/.test(f))copy(path.join(cvRoot,'dist',f),path.join(v,'opencv',f));}
+const cvLicense=['LICENSE','LICENSE.txt','LICENSE.md'].map(f=>path.join(cvRoot,f)).find(f=>fs.existsSync(f));
+if(cvLicense)copy(cvLicense,path.join(v,'opencv','LICENSE.txt'));
+if(fs.statSync(path.join(v,'opencv','opencv.js')).size<1000000)throw Error('OpenCV.js locale incompleto');
