@@ -93,8 +93,108 @@ function signals(text){
  const mrz=String(text||'').toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(x=>/^[A-Z0-9<]{28,44}$/.test(x));
  return {cfs:[...new Set(cfs)],vins:[...new Set(vins)],plates:[...new Set(plates)],dates:[...new Set(dates)],mrz:[...new Set(mrz)]};
 }
+// Strict residence-permit evidence, kept separate from geometry approval.
+function permitMrzLine(value){
+ const s=String(value||'').toUpperCase().replace(/\s/g,'');
+ const m=/^CRITA([A-Z0-9]{9})(\d)[A-Z0-9<]{15}$/.exec(s);
+ if(!m)return null;
+ const sum=[...m[1]].reduce((n,c,i)=>n+(c>='0'&&c<='9'?Number(c):c.charCodeAt(0)-55)*[7,3,1][i%3],0);
+ return sum%10===Number(m[2])?m[1]:null;
+}
+function permitEvidence(text,confidence=0){
+ const up=String(text||'').toUpperCase(),flat=up.replace(/\s+/g,' ');
+ const it=/\bPERMESSO\s+DI\s+SOGGIORNO\b/.test(flat),en=/\bRESIDENCE\s+PERMIT\b/.test(flat);
+ const lines=up.split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(Boolean);
+ let mrz=false;
+ for(let i=0;i+2<lines.length;i++){
+  const [a,b,c]=lines.slice(i,i+3);
+  if(/^CRITA[A-Z0-9]{10}[A-Z0-9<]{15}$/.test(a)&&/^[A-Z0-9<]{30}$/.test(b)&&
+   (b.match(/[0-9]/g)||[]).length>=8&&/^[A-Z<]{30}$/.test(c)&&c.includes('<<'))mrz=true;
+ }
+ const front=(it&&en&&confidence>=.45)||((it||en)&&confidence>=.60);
+ const back=mrz&&confidence>=.45;
+ if(front===back)return null;
+ return {type:'permit',side:front?'fronte':'retro',label:'Permesso di soggiorno · '+(front?'fronte':'retro')};
+}
+function permitZone(source,rect,scale,threshold=false){
+ const [x0,y0,x1,y1]=rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.max(1,Math.floor(x1*source.width)-sx),sh=Math.max(1,Math.floor(y1*source.height)-sy);
+ const w=Math.min(3000,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*w/sw)),pad=20,c=document.createElement('canvas');c.width=w+2*pad;c.height=h+2*pad;
+ const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter='grayscale(1)';g.drawImage(source,sx,sy,sw,sh,pad,pad,w,h);g.filter='none';
+ if(threshold){const image=g.getImageData(pad,pad,w,h),d=image.data,hist=new Uint32Array(256);for(let i=0;i<d.length;i+=4)hist[d[i]]++;const n=w*h;let total=0;for(let i=0;i<256;i++)total+=i*hist[i];let count=0,sum=0,best=-1,cut=128;for(let i=0;i<255;i++){count+=hist[i];sum+=i*hist[i];if(!count||count===n)continue;const delta=sum/count-(total-sum)/(n-count),score=count*(n-count)*delta*delta;if(score>best){best=score;cut=i;}}for(let i=0;i<d.length;i+=4)d[i]=d[i+1]=d[i+2]=d[i]>cut?255:0;g.putImageData(image,pad,pad);}
+ return c;
+}
+async function readPermitZones(source,hint=null){
+ if(source.width/source.height<1.40||source.width/source.height>1.85)return {hint,identifier:null};
+ // A separate English worker for the Latin-alphabet identifier zones; close
+ // the general worker first to avoid keeping two OCR engines in memory.
+ let w=null;
+ try{
+  await releaseWorkerNow();const T=await loadTesseract();
+  w=await T.createWorker('eng',1,{legacyCore:true,legacyLang:true,workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata/'),gzip:true});
+  const read=async(rect,scale,psm,alphabet='',threshold=false)=>{
+   const c=permitZone(source,rect,scale,threshold);
+   try{await w.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:alphabet,user_defined_dpi:'300'});const r=await w.recognize(c);return {text:String(r?.data?.text||'').toUpperCase().replace(/\s/g,''),confidence:Number(r?.data?.confidence)||0};}finally{c.width=c.height=1;}
+  };
+  const val=async(...args)=>(await read(...args)).text;
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<';
+  if(!hint){
+   const title=await read([.23,.015,.70,.12],3,'7');
+   if(title.confidence>=60&&title.text.includes('PERMESSODISOGGIORNO'))hint={type:'permit',side:'fronte',label:'Permesso di soggiorno · fronte'};
+  }
+  if(!hint||hint.side==='retro'){
+   const zone=[.045,.665,.97,.748],a=permitMrzLine(await val(zone,3,'7',alphabet)),b=permitMrzLine(await val(zone,3,'13',alphabet));
+   if(a&&a===b){
+    if(!hint){
+     const second=await val([.045,.746,.97,.823],3,'7',alphabet),third=await val([.045,.819,.97,.90],3,'7',alphabet);
+     if(second.length>=28&&second.length<=32&&(second.match(/[0-9]/g)||[]).length>=10&&(second.match(/</g)||[]).length>=4&&third.length>=28&&third.length<=32&&/^[A-Z<]+$/.test(third)&&(third.match(/</g)||[]).length>=6)hint={type:'permit',side:'retro',label:'Permesso di soggiorno · retro'};
+    }
+    if(hint?.side==='retro')return {hint,identifier:a};
+   }
+   return {hint,identifier:null};
+  }
+  if(hint.side==='fronte'){
+   const serial='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+   const a=await val([.70,.022,.988,.108],3,'7',serial),b=await val([.018,.14,.22,.21],3,'7',serial);
+   if(!/^[A-Z0-9][0-9]{8}$/.test(a)||!/^[A-Z0-9][0-9]{8}$/.test(b)||a.slice(1)!==b.slice(1))return {hint,identifier:null};
+   const vote=async(rects)=>{const counts=new Map();for(const [rect,scale,threshold] of rects){const x=await val(rect,scale,'10',letters,threshold);if(/^[A-Z]$/.test(x))counts.set(x,(counts.get(x)||0)+1);}const ranked=[...counts].sort((a,b)=>b[1]-a[1]);return ranked[0]?.[1]>=2&&ranked[0][1]>(ranked[1]?.[1]||0)?ranked[0][0]:null;};
+   const la=await vote([[[.709,.030,.750,.110],5,true],[[.710,.030,.746,.110],6,true],[[.709,.030,.750,.110],5,false]]);
+   const lb=await vote([[[.022,.151,.057,.207],5,false],[[.027,.153,.049,.204],5,true],[[.022,.151,.052,.207],6,true]]);
+   if(!la||la!==lb||(/^[A-Z]/.test(a)&&a[0]!==la)||(/^[A-Z]/.test(b)&&b[0]!==la))return {hint,identifier:null};
+   return {hint,identifier:la+a.slice(1)};
+  }
+  return {hint,identifier:null};
+ }catch(error){console.warn('OCR permesso: lettura mirata non conclusiva');return {hint,identifier:null};}
+ finally{try{await w?.terminate?.();}catch{}}
+}
+async function readPermitIdentifier(source,hint){return (await readPermitZones(source,hint)).identifier;}
+async function probePermit(entry,local,current){
+ const source=entry.processed,found=(local.results||[]).map(r=>permitEvidence(r.text,r.confidence/100)).filter(Boolean);
+ let hint=found.length&&new Set(found.map(x=>x.side)).size===1?found[0]:null;
+ let alternate=null;
+ try{
+  if(found.length&&!hint)return null;
+  if(!hint&&!entry.singleNearFrameProtected)return null;
+  let result=await readPermitZones(source,hint);
+  if(!result.hint&&entry.singleNearFrameProtected&&entry.orientationReview&&current()){
+   alternate=document.createElement('canvas');alternate.width=source.width;alternate.height=source.height;
+   const g=alternate.getContext('2d',{alpha:false});g.translate(alternate.width,alternate.height);g.rotate(Math.PI);g.drawImage(source,0,0);
+   const rotated=await readPermitZones(alternate,null);
+   if(rotated.hint&&current()){
+    const u=upscale(alternate);let r;try{r=await recognizeOne(await worker(),u,'6');}finally{u.width=u.height=1;}
+    if(current()&&host()?.confirmPermitOrientation?.(entry,source,alternate,180)){
+     alternate=null;result=rotated;local.best={...r,name:'permit-180',score:localScore(r)};local.results.push(local.best);
+    }
+   }
+  }
+  if(!result.hint||!current())return null;
+  if(entry.processed===source&&entry.singleNearFrameProtected&&entry.orientationReview)host()?.confirmPermitOrientation?.(entry,source,source,0);
+  return result;
+ }catch(error){return null;}finally{if(alternate)alternate.width=alternate.height=1;}
+}
+
 // Semantic labels are informational; never change crop, page count or order.
 function classifyDocument(text,confidence=0){
+ const permit=permitEvidence(text,confidence);if(permit)return permit;
  const unknown={type:null,side:null,label:'Documento non identificato'};
  if(confidence<.60)return unknown;
  const up=String(text||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -297,6 +397,7 @@ async function analyzeEntry(entry,force=false){
  let local=null;
  try{
   local=await localMultiPass(entry.processed);
+  const permit=await probePermit(entry,local,current);
   // 1.9.67 is offline-only for document processing: retained cloud keys
   // are not used automatically, even if configured by an older version.
   const st={google:{configured:false},azure:{configured:false}};
@@ -326,7 +427,8 @@ async function analyzeEntry(entry,force=false){
    signals:final.signals||signals(final.text),
    structuredFields:mergeDisplayFields(final.structuredFields||[],labeledFields(final.text)),
    candidates,errors,
-   documentHint:classifyDocument(final.text,clamp(Number(final.confidence)||0,0,1)),
+   documentHint:permit?.hint||classifyDocument(final.text,clamp(Number(final.confidence)||0,0,1)),
+   permitIdentifier:permit?.identifier||null,
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
@@ -376,6 +478,9 @@ async function drain(){
  function pairHints(entries){
   const candidates=entries.map((e,i)=>{
    const r=e.ocrResult,h=r?.documentHint;
+   if(h?.type==='permit'){
+    const id=r.permitIdentifier;return h.side&&/^[A-Z][0-9]{8}$/.test(id||'')?{i,id,type:h.type,side:h.side}:null;
+   }
    if(e.manualPending||!h?.type||!h.side||h.type==='id-td1'||r.confidence<.85)return null;
    let id=null;
    if(h.type==='cf'){
@@ -499,5 +604,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,illuminationRescue});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
 })();
