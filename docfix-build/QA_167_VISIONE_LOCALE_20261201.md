@@ -1,0 +1,17 @@
+# DocFix 1.9.67 — offline vision supervisor V1 (1 December 2026)
+
+No release. Version unchanged. This is a conservative first integration, not a GPT-like multimodal model or a certified full-document instance segmentation engine.
+
+## Real ONNX evidence
+Executed the actual bundled DocAligner ONNX weights and bundled ONNX Runtime WASM in a network-blocked Chromium harness. Since browser navigation was blocked, only QA resource loading was adapted to in-memory blob URLs and the actual inference session injected; no model weights or inference algorithm changed.
+94 inputs (92 archive photos plus the two permit images): 93 decoded, one corrupt JPEG. Whole-image neural proposals in 70, 27 passed standalone four-edge audit. Mean whole-image inference/proposal ~105ms in this environment. 45 bounded neural ROI proposals, 19 independently edge-audited. These are geometric candidates, not verified document types or proof of document count.
+
+## Implementation
+- New docfix-vision-supervisor.js blob d96c575b2e4b2aead3b7c0ddc1379b30e00f8322: compare neural and independent geometric seeds, require compatible area and polygon overlap, original-source pixel audits converge on all four sides with conservative margin; reject frame contact and disagreement. A single predicted quadrilateral cannot establish document count. Whole-frame agreement needs separate single OpenCV consensus group.
+- index.html blob 26e06ca65562a6224bddbf556a3b62440422e4c6: use supervisor in uncertain single and multi-card neural-refinement paths. Distinguish true agreement from old neural-only suggestions. Preserve previous neural-only suggestions only in explicitly manual-review preview paths after observed regression; never auto-certify via supervisor.
+- 6 pure decision fixtures passed. Actual model + OpenCV + supervisor probe on all 94 inputs: 74 prior unverified ROI regions examined, 7 strong agreements; no whole-image agreement in the tested no-rough fallback subset. Probe is not full end-to-end import or accuracy certification.
+- Targeted full makeImageEntries regression before/after, actual ONNX session injected into both variants, on 12 of these real inputs: 11 valid photos, 12 candidate pages in both variants, 11/11 safe raster PDFs independently reopened/rendered; corrupt JPEG rejected. First stricter variant changed three outputs, one previously useful preview lost; final fallback adjustment restored two changed results. Final candidate geometry differs on one input only (source corner alignment refinement), 0 new page-count changes on this subset. All existing review/approval gates retained. Permit images remain one page each. No claim of automatic precision or general autonomy improvement. Full final 94-input integrated rerun still required.
+- Fixed isolated OCR regression harness missing permitEvidence dependency; Windows self-test and bundle check extended; latest Windows run requested at 6a899bbe519b6c0654ddebac273c8df43ba88b70; final result not yet verified.
+
+## Next architectural step
+Use actual local multi-instance document segmentation/classification trained on diverse, licensed or synthetic labeled examples, rather than only a single-card corner model. Validate independent count and full boundaries, OCR type/orientation, and use deterministic perspective warping of original pixels. Keep exact count, per-corner and per-field quality metrics on a held-out test set; no weakened safety gates. Full 100k stress and native updater blockers remain. No user photos, OCR contents or personal identifiers uploaded to the repository.
