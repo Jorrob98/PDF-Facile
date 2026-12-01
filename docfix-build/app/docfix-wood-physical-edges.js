@@ -97,6 +97,48 @@
   const x=(v.a*h.b+v.b)/denominator;
   return {x,y:h.a*x+h.b};
  }
+ // Independent photometric edge localisation. Estimate the 50% colour
+ // transition along each normal, then fit a line and keep a small outer margin.
+ // Reject if the four observed transitions do not support the result.
+ function photometricQuad(data,w,h,corners){
+  const rgb=(x,y)=>{const a=Math.round(x),b=Math.round(y);if(a<0||b<0||a>=w||b>=h)return null;const k=(b*w+a)*4;return [data[k],data[k+1],data[k+2]];};
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+  const lines=[];
+  for(let i=0;i<4;i++){
+   const a=corners[i],b=corners[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy),nx=-dy/L,ny=dx/L;
+   const points=[];
+   for(let j=0;j<39;j++){
+    const t=.09+.82*j/38,x=a.x+dx*t,y=a.y+dy*t;
+    const sample=d=>rgb(x+nx*d,y+ny*d);
+    const avg=ds=>{const vs=ds.map(sample);return vs.some(v=>!v)?null:[0,1,2].map(k=>vs.reduce((s,v)=>s+v[k],0)/vs.length);};
+    const out=avg([-12,-10,-8]),inside=avg([8,10,12]);if(!out||!inside)continue;
+    const axis=sub(inside,out),norm=dot(axis,axis);if(norm<900)continue;
+    let last=null,best=null;
+    for(let d=-7;d<=7;d++){
+     const v=sample(d);if(!v){last=null;continue;}
+     const f=dot(sub(v,out),axis)/norm;
+     if(last&&last.f<=.5&&f>=.5&&f-last.f>.055){
+      const pos=last.d+(.5-last.f)/(f-last.f);
+      if(!best||f-last.f>best.s)best={pos,s:f-last.f};
+     }
+     last={f,d};
+    }
+    if(best)points.push({t:t*L,pos:best.pos});
+   }
+   if(points.length<34)return null;
+   const fit=fitSide(points,L,{start:0,length:L,rough:0,oriented:true});
+   if(!fit||fit.error>.9||fit.count<34)return null;
+   const residuals=points.map(p=>p.pos-fit.a*p.t-fit.b);
+   if(residuals.some(v=>Math.abs(v)>2.0))return null;
+   const margin=.75;
+   lines.push({a:{x:a.x+nx*(fit.b-margin)+.5,y:a.y+ny*(fit.b-margin)+.5},
+    b:{x:b.x+nx*(fit.a*L+fit.b-margin)+.5,y:b.y+ny*(fit.a*L+fit.b-margin)+.5}});
+  }
+  const q=lines.map((l,i)=>{const p=lines[(i+3)%4],u={x:p.b.x-p.a.x,y:p.b.y-p.a.y},v={x:l.b.x-l.a.x,y:l.b.y-l.a.y};const den=u.x*v.y-u.y*v.x;if(Math.abs(den)<1e-5)return null;const t=((l.a.x-p.a.x)*v.y-(l.a.y-p.a.y)*v.x)/den;return {x:p.a.x+t*u.x,y:p.a.y+t*u.y};});
+  if(q.some((p,i)=>!p||p.x<3||p.x>w-3||p.y<3||p.y>h-3||dist(p,corners[i])>7))return null;
+  return q.map(p=>({x:p.x/w,y:p.y/h}));
+ }
  function inspectRGBA(rgba,w,h,rough,{allowAuto=true,source=null,orientedRetry=false}={}){
   if(!rgba||rgba.length<w*h*4||w<220||h<220||!Array.isArray(rough)||
     rough.length!==4||rough.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return null;
@@ -204,7 +246,7 @@
   const originalArea=orientedRetry?pixelArea(rx.map((x,i)=>({x,y:ry[i]}))):bw*bh;
   const newArea=orientedRetry?pixelArea(corners):width*height;
   if(newArea/originalArea<.78||newArea/originalArea>1.12)return null;
-  const quad=corners.map(p=>({x:p.x/w,y:p.y/h}));
+  let quad=corners.map(p=>({x:p.x/w,y:p.y/h}));
   // Check the short arms of EVERY physical corner. Side fitting samples
   // 14–86% of each side; without this guard an occluded/missing corner
   // can be extrapolated into a plausible rectangle and auto-approved.
@@ -338,6 +380,10 @@
      auditSupport=audit.support;
     }
    }catch(error){console.warn('DocFix: confronto fisico indipendente non conclusivo',error);}
+  }
+  if(independentlyVerified){
+   const photo=photometricQuad(rgba,w,h,corners);
+   if(photo)quad=photo;else independentlyVerified=false;
   }
   return {quad,matchedSides:4,physicallyVerified:independentlyVerified,
    verified:independentlyVerified,needsReview:!independentlyVerified,
