@@ -100,8 +100,13 @@
  // Independent photometric edge localisation. Estimate the 50% colour
  // transition along each normal, then fit a line and keep a small outer margin.
  // Reject if the four observed transitions do not support the result.
- function photometricQuad(data,w,h,corners){
+ function photometricQuad(data,w,h,corners,subpixel=false){
   const rgb=(x,y)=>{const a=Math.round(x),b=Math.round(y);if(a<0||b<0||a>=w||b>=h)return null;const k=(b*w+a)*4;return [data[k],data[k+1],data[k+2]];};
+  const interpolated=(x,y)=>{const a=Math.floor(x),b=Math.floor(y),fx=x-a,fy=y-b;
+   if(a<0||b<0||a>=w-1||b>=h-1)return null;
+   const k=(b*w+a)*4,kk=k+w*4;
+   return [0,1,2].map(j=>(data[k+j]*(1-fx)+data[k+4+j]*fx)*(1-fy)+(data[kk+j]*(1-fx)+data[kk+4+j]*fx)*fy);
+  };
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const sub=(a,b)=>a.map((v,i)=>v-b[i]);
   const lines=[];
@@ -124,7 +129,22 @@
      }
      last={f,d};
     }
-    if(best)points.push({t:t*L,pos:best.pos,jump:best.s});
+    if(best){
+     let pos=best.pos;
+     // Retain original sharpness evidence; only estimate the 50% position
+     // with interpolation of real neighbouring pixels, not invented edges.
+     if(subpixel){
+      let prev=null,found=null;
+      for(let d=Math.max(-7,best.pos-1.6);d<=Math.min(7,best.pos+1.6)+1e-8;d+=.25){
+       const v=interpolated(x+nx*d,y+ny*d);if(!v){prev=null;continue;}
+       const f=dot(sub(v,out),axis)/norm;
+       if(prev&&prev.f<=.5&&f>=.5&&f-prev.f>.015){const p=prev.d+(d-prev.d)*(.5-prev.f)/(f-prev.f);if(found===null||Math.abs(p-pos)<Math.abs(found-pos))found=p;}
+       prev={d,f};
+      }
+      if(found===null)continue;pos=found;
+     }
+     points.push({t:t*L,pos,jump:best.s});
+    }
    }
    if(points.length<34)return null;
    const fit=fitSide(points,L,{start:0,length:L,rough:0,oriented:true});
@@ -390,7 +410,7 @@
    }catch(error){console.warn('DocFix: confronto fisico indipendente non conclusivo',error);}
   }
   if(independentlyVerified){
-   const photo=photometricQuad(rgba,w,h,corners);
+   const photo=photometricQuad(rgba,w,h,corners)||photometricQuad(rgba,w,h,corners,true);
    if(photo)quad=photo;else independentlyVerified=false;
   }
   return {quad,matchedSides:4,physicallyVerified:independentlyVerified,
