@@ -14,7 +14,7 @@ const official=src.slice(exportStart,exportEnd);
 assert.ok(official.includes('if(entries.some(e=>e.manualPending===true))')&&
  official.includes('Prima conferma i quattro bordi'),
  'official cropped-PDF gate remains closed');
-function make(entries){
+function make(entries,failedSources=[]){
  const statusMessages=[],notes=[],calls=[],originals=entries.map(e=>e.original);
  const element={hidden:false};
  const exportOffline=async pages=>{
@@ -22,11 +22,11 @@ function make(entries){
   return {size:43210,type:'application/pdf'};
  };
  const downloader=(blob,pages,partial,name)=>{assert.equal(blob.size,43210);calls.push({download:true,pages,partial,name});};
- const fn=new Function('entries','exportRasterOffline','downloadBlob','status','note','syncActions','repaint','$','fmt','pending','exportPdf','busy','exporting','emergencyExporting',
+ const fn=new Function('entries','exportRasterOffline','downloadBlob','status','note','syncActions','repaint','$','fmt','pending','exportPdf','busy','exporting','emergencyExporting','failedSources',
   src.slice(a,b)+';return exportOriginalsSafely;')(
   entries,exportOffline,downloader,m=>statusMessages.push(m),m=>notes.push(m),
   ()=>{},()=>{},()=>element,n=>String(n)+' B',[],async()=>{throw Error('normal PDF must not run');},
-  false,false,false);
+  false,false,false,failedSources);
  return {fn,calls,statusMessages,notes,originals};
 }
 (async()=>{
@@ -47,6 +47,11 @@ function make(entries){
  assert.strictEqual(originals[1],back);
  assert.ok(notes.some(s=>s.includes('nessun bordo')));
  assert.ok(statusMessages.some(s=>s.includes('PDF salvato')));
+ const partial=make([{kind:'raster',original:front,processed:crop,sourceIndex:1,manualPending:true}],[{id:2}]);
+ await partial.fn();
+ assert.equal(partial.calls[1].partial,true,'failed source makes full-original PDF partial');
+ assert.equal(partial.calls[1].name,'DocFix-ORIGINALI-INCOMPLETO-bordi-da-verificare.pdf');
+ assert.ok(partial.statusMessages.some(s=>s.includes('PARZIALE')));
  // Different pages of a scanned PDF share the sourceIndex but not the canvas.
  const third={width:1000,height:1500}, vector={width:1400,height:1800};
  const mixed=make([
