@@ -255,7 +255,7 @@ async function runSelfTest(){
         const sg=screen.getContext('2d');sg.fillStyle='#fff';sg.fillRect(0,0,600,1300);
         sg.fillStyle='#222';sg.fillRect(24,15,68,16);sg.fillRect(516,15,50,16);
         sg.fillStyle='#54738a';sg.fillRect(0,90,600,370);
-        for(let y=520;y<1180;y+=100){sg.fillStyle='#e2e8eb';sg.fillRect(22,y,556,48);sg.fillStyle='#54575b';sg.fillRect(35,y+18,200,7);}
+        for(let y=520;y<1180;y+=100){sg.strokeStyle='#e2e8eb';sg.lineWidth=2;sg.strokeRect(22,y,556,48);sg.fillStyle='#54575b';sg.fillRect(35,y+18,200,7);}
         const sf=await new Promise(resolve=>screen.toBlob(resolve,'image/jpeg',.91));
         const se=await window.DocFixDesktopDiagnostics.makeImageEntries(new File([sf],'qa-screen.jpg',{type:'image/jpeg'}),42,1,{documentMode:'auto'});
         out.screenshotGuard=se.length===1&&se[0].screenshotProtected===true&&se[0].processed===se[0].original;
