@@ -1099,6 +1099,16 @@ function script(url){return new Promise((resolve,reject)=>{const s=document.crea
 async function pdfLib(){if(window.PDFLib)return window.PDFLib;if(!libPromise)libPromise=script('./vendor/pdf-lib/pdf-lib.min.js').then(()=>window.PDFLib).catch(e=>{libPromise=null;throw e});return libPromise}
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
 async function imageCanvas(file,pagesInBatch=1){
+ // A decoder may accept a truncated JPEG and fill the missing bottom rows.
+ // Reject this source before proposing crops or generating a PDF.
+ if(/\.jpe?g$/i.test(file.name)||file.type==='image/jpeg'){
+  const head=new Uint8Array(await file.slice(0,2).arrayBuffer());
+  if(head[0]===255&&head[1]===216){
+   const tail=new Uint8Array(await file.slice(Math.max(0,file.size-65536)).arrayBuffer());
+   let end=false;for(let i=tail.length-2;i>=0;i--)if(tail[i]===255&&tail[i+1]===217){end=true;break;}
+   if(!end)throw Error('JPEG incompleto: manca il marcatore finale. Riprova con la fotografia originale.');
+  }
+ }
  let bmp=null,late=false;
  try{
   try{
@@ -1574,7 +1584,10 @@ async function normalizeRaster(original,{skipPageGuard=false}={}){
  const qualityNote=quality.issues.length?' · '+quality.issues.join(' · '):'';
  const licenceNote=licenceFinish?.applied?' · patente raddrizzata sul bordo esterno '+Math.abs(licenceFinish.angle).toFixed(1)+'°':'';
  const how=cropNote+licenceNote+' · '+method+qualityNote+(review?' · Verifica consigliata':'');
- return {processed,rotation,review,cropVerified:licenceFinish?.applied?licenceFinish.verified:(norm.overPaper?norm.physicallyVerified:undefined),geometryReview,orientationReview,qualityReview,qualityIssues:quality.issues,qualityMetrics:quality.metrics,cropped:(norm.processed!==original&&!preservedSource)||licenceFinish?.applied===true,sourceQuad,how};
+ const approved=licenceFinish?.verified===true||norm.physicallyVerified===true;
+ const changed=(norm.processed!==original&&!preservedSource)||licenceFinish?.applied===true;
+ const unsafePreview=changed&&geometryReview&&!approved;
+ return {processed,rotation,review,cropVerified:unsafePreview?false:licenceFinish?.applied?licenceFinish.verified:(norm.overPaper?norm.physicallyVerified:undefined),manualPending:unsafePreview,geometryReview,orientationReview,qualityReview,qualityIssues:quality.issues,qualityMetrics:quality.metrics,cropped:changed&&!unsafePreview,sourceQuad,how};
 }
 function quadBounds(q){const xs=q.map(p=>p.x),ys=q.map(p=>p.y);return {x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)}}
 function quadCardRatio(q,w,h){const p=q.map(z=>({x:z.x*w,y:z.y*h})),d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),ww=(d(p[0],p[1])+d(p[2],p[3]))/2,hh=(d(p[1],p[2])+d(p[3],p[0]))/2;return Math.max(ww,hh)/Math.max(1,Math.min(ww,hh))}
@@ -1986,6 +1999,21 @@ function multiCropHealthy(canvas){
   return variance>180&&dark/Math.max(1,n)<.88&&light/Math.max(1,n)<.96;
  }catch{return false}
 }
+// Weak texture alone is not evidence that a document exists. Only use this
+// rejection in an unverified multi-card proposal. Never delete a source.
+function nearlyBlankCandidate(c){
+ if(!c||!c.width||!c.height)return true;
+ return withResizedCanvas(c,240,s=>{
+  const w=s.width,h=s.height,d=s.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
+  let sum=0,sq=0,n=0,edges=0;
+  const lum=(x,y)=>{const i=(y*w+x)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2];};
+  for(let y=Math.max(2,Math.floor(h*.12));y<Math.min(h-2,h*.88);y++)for(let x=Math.max(2,Math.floor(w*.12));x<Math.min(w-2,w*.88);x++){
+   const l=lum(x,y),gradient=Math.abs(lum(x+1,y)-lum(x-1,y))+Math.abs(lum(x,y+1)-lum(x,y-1));
+   sum+=l;sq+=l*l;n++;if(gradient>23)edges++;
+  }
+  return n>0&&Math.sqrt(Math.max(0,sq/n-(sum/n)**2))<15&&(edges/n<.018||!multiCropHealthy(c));
+ });
+}
 async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSafe=false,cardKind='generic',sourceVerified=false,orientationKnown=false,threeUp=false,forceLandscapeLeft=false,conservativeSegment=false}={}){
  const scan=window.DocFixScanner;
  // With separate tessere, constrain the neural model to the document ROI.
@@ -2324,7 +2352,17 @@ async function makeImageEntries(file,index,total=1,meta={}){
   }
   // Explicit A4 mode remains absolute. In automatic mode a source-backed
  // two-card observation takes precedence over an ambiguous paper-like A4 score.
- const completePage=mode==='cards'?null:preserveFullA4Page(original,mode==='page');
+ let paperLike=false;
+ if(mode==='auto'&&cropMode()==='smart'){
+  try{const p=window.DocFixPageGuard?.detect?.(original);paperLike=p?.fraction>=.69&&p?.cells>=17;}catch{}
+ }
+ let completePage=mode==='cards'?null:preserveFullA4Page(original,mode==='page');
+ if(completePage&&mode==='auto'&&cropMode()==='smart'){
+  try{
+   const separated=window.DocFixIndependentProjection?.detect?.(original);
+   if(separated?.verifiedSplit&&[2,3].includes(separated.cards?.length))completePage=null;
+  }catch(error){console.warn('DocFix: verifica tessere su foglio non disponibile',error);}
+ }
  if(completePage)return [{kind:'raster',original,...completePage,source:file.name,title:file.name,
   sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,
   batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false,threeUp:false}];
@@ -2532,8 +2570,12 @@ async function makeImageEntries(file,index,total=1,meta={}){
   try{projection=window.DocFixIndependentProjection?.detect?.(original)||null;}
   catch(error){console.warn('DocFix: proiezioni separate non applicate',error);}
   if(projection?.verifiedSplit&&[2,3].includes(projection.cards?.length)){
-   if(!Array.isArray(multi)||multi.length!==2)multi=projection.cards;
-   else projection=null; // don't replace two located cards with weaker masks
+   const established=Array.isArray(multi)&&multi.length===2&&multi.every(c=>c.physicallyVerified===true);
+   // On a pale paper-like photograph the two independent region masks can
+   // distinguish separate photocopies, including a third card. Prefer that
+   // provisional proposal over an unverified two-card hypothesis only.
+   if(!Array.isArray(multi)||multi.length!==2||(paperLike&&!established))multi=projection.cards;
+   else projection=null; // never replace physically established outlines
   }else projection=null;
  }
  if(projection?.cards?.length===3){
@@ -2606,6 +2648,12 @@ async function makeImageEntries(file,index,total=1,meta={}){
      fixed.how+=' · controlla quattro bordi prima del PDF';}
    }
    out.push({kind:'raster',original,...fixed,source:file.name,title:file.name+' · tessera '+(i+1),sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:i,splitCount:2,twoUp:true});
+  }
+  if(out.some(e=>e.manualPending===true&&nearlyBlankCandidate(e.processed))){
+   for(const e of out)if(e.processed&&e.processed!==original)e.processed.width=e.processed.height=1;
+   return [{kind:'raster',original,processed:original,rotation:0,review:true,manualPending:true,cropVerified:false,
+    geometryReview:true,orientationReview:true,cropped:false,sourceQuad:null,how:'Separazione non confermata: una proposta non contiene informazioni sufficienti. Originale intero conservato; controlla i documenti.',
+    source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false}];
   }
   return out;
  }
