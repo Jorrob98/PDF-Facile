@@ -24,13 +24,13 @@ function log(...parts){
   console.log(line.trim());
 }
 function requiredStartupFiles(){
-  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
+  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-opencv-geometry.js','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
 }
 function requiredEngineFiles(){
   return [
     'vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdf-lib/pdf-lib.min.js',
     'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tessdata/eng.traineddata.gz','vendor/tessdata/ita.traineddata.gz',
-    'docfix-neural-edges.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
+    'docfix-neural-edges.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
   ];
 }
 function validateStartupBundle(){
