@@ -3446,7 +3446,7 @@ async function exportPdf(){
   status('Salvo '+pages.length+' originali interi senza applicare ritagli incerti…');
   try{
    const blob=await exportRasterOffline(pages);
-   downloadBlob(blob,pages,false,'DocFix-ORIGINALI-bordi-da-verificare.pdf');
+   downloadBlob(blob,pages,failedSources.length>0,failedSources.length?'DocFix-ORIGINALI-INCOMPLETO-bordi-da-verificare.pdf':'DocFix-ORIGINALI-bordi-da-verificare.pdf');
    status('PDF salvato: '+pages.length+' originali senza ritagli · '+fmt(blob.size)+(failedSources.length?' · PARZIALE: '+failedSources.length+' file non elaborati':'')+'.');
    note('PDF originali senza ritagli: nessun bordo è stato eliminato. Per il PDF rifinito usa Correggi e conferma i quattro angoli.');
   }catch(error){
