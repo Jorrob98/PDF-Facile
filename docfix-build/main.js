@@ -217,8 +217,8 @@ async function runSelfTest(){
         out.woodFourEdges=typeof window.DocFixWoodPhysicalEdges?.refine==='function';
         // Actual WASM execution, independent of the pure-JS consensus fixtures.
         out.opencvOffline=await window.DocFixOpenCV?.selfTest?.()===true;
-        const cvFixture=(background,count)=>{
-         const frame=document.createElement('canvas');frame.width=760;frame.height=820;
+        const cvFixture=(background,count,{nearFrame=false}={})=>{
+         const frame=document.createElement('canvas');frame.width=760;frame.height=nearFrame?820:880;
          const p=frame.getContext('2d');p.fillStyle=background;p.fillRect(0,0,760,820);
          const yy=count===2?[100,480]:[300];
          for(const y of yy){
@@ -230,9 +230,11 @@ async function runSelfTest(){
         };
         const cvOne=await window.DocFixOpenCV.detect(cvFixture('#555961',1));
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
+        const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
+        out.opencvNearFrameSafe=cvNear.length===0;
         out.opencvSingle=cvOne.length===1&&cvOne[0].needsReview===true;
         out.opencvPair=cvTwo.length===2&&cvTwo.every(x=>x.needsReview===true&&x.physicallyVerified===false);
-        if(!out.opencvSingle||!out.opencvPair)console.warn('DOCFIX_OPENCV_QA '+JSON.stringify({single:cvOne.length,pair:cvTwo.length}));
+        console.warn('DOCFIX_OPENCV_QA '+JSON.stringify({single:cvOne.length,pair:cvTwo.length,nearFrame:cvNear.length}));
 
         out.precisionEditorBridge=typeof window.DocFixPrecisionEditor?.nudge==='function'
           &&typeof window.DocFixPrecisionEditor?.drawZoom==='function';
