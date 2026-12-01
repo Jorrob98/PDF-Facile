@@ -1,0 +1,88 @@
+name: DocFix 1.9.67 - Windows candidate only (NO PUBLISH)
+on:
+  push:
+    branches: [docfix-completamento-operativo-20261130]
+    paths:
+      - '.github/workflows/docfix-167-windows-candidate.yml'
+      - 'docfix-build/QA_167_WINDOWS_RUN'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: docfix-build
+    env:
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Dependencies for local-only PDF, OCR, neural and OpenCV engines
+        run: npm install --no-audit --no-fund
+      - name: Bundle vendor runtime
+        run: npm run prepare-vendor
+      - name: Regressions without network processing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $tests=@('qa-electron-inline-syntax.cjs','qa-completion-167.cjs','qa-edge-corner-165.cjs','qa-wood-four-physical-164.cjs','qa-single-wood-163.cjs','qa-safe-pdf-163.cjs','qa-pdf-image-integrity-165.cjs','qa-export-safety.cjs','qa-single-updater.cjs','qa-updater-ipc-clone-157.cjs')
+          foreach($t in $tests){ node $t; if($LASTEXITCODE -ne 0){throw "Regression failed: $t"} }
+      - name: Stamp candidate only, create icon
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs');const path=require('path');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.67';p.build.win.artifactName='DocFix_Setup_1.9.67.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));function patch(f){const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replaceAll('1.9.34','1.9.67'));}patch('main.js');patch('preload.js');function walk(d){for(const x of fs.readdirSync(d,{withFileTypes:true})){if(x.name==='vendor')continue;const f=path.join(d,x.name);if(x.isDirectory())walk(f);else if(/\.(html|js|json)$/.test(f))patch(f);}}walk('app');"
+          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
+      - name: Build Windows installer, never publish
+        run: npm run dist
+      - name: Actual packaged Windows self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $PWD 'dist/win-unpacked/DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Windows executable not found'}
+          $log=Join-Path $PWD 'windows-selftest.stdout.log'
+          $err=Join-Path $PWD 'windows-selftest.stderr.log'
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Windows self-test timed out'}
+          $p.Refresh()
+          Get-Content $log,$err -ErrorAction SilentlyContinue
+          if($p.ExitCode -ne 0){throw "Windows executable self-test failed: $($p.ExitCode)"}
+          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
+          if(Test-Path $appLog){Copy-Item $appLog 'windows-app-selftest.log'}
+          $raw=(Get-Content $log,$err,'windows-app-selftest.log' -ErrorAction SilentlyContinue | Out-String)
+          if($raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Missing success proof'}
+          if($raw -notmatch '"opencvOffline":true' -or $raw -notmatch '"opencvSingle":true' -or $raw -notmatch '"opencvPair":true'){throw 'OpenCV runtime/geometry gate failed'}
+      - name: Test silent installation in disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.67.exe'
+          if(!(Test-Path $installer)){throw 'Installer missing'}
+          $dir=Join-Path $env:RUNNER_TEMP 'DocFix167-qa-install'
+          $proc=Start-Process -FilePath $installer -ArgumentList "/S /D=$dir" -PassThru
+          if(!$proc.WaitForExit(180000)){Stop-Process -Id $proc.Id -Force;throw 'Installer timed out'}
+          $proc.Refresh()
+          if($proc.ExitCode -ne 0){throw "Installer failed: $($proc.ExitCode)"}
+          $exe=Join-Path $dir 'DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Installed binary missing'}
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput 'installed-selftest.stdout.log' -RedirectStandardError 'installed-selftest.stderr.log'
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Installed smoke test timed out'}
+          $p.Refresh()
+          if($p.ExitCode -ne 0){throw "Installed executable failed: $($p.ExitCode)"}
+          Write-Host 'WINDOWS_INSTALL_SMOKE_PASS'
+      - name: Upload diagnostics only; never release any executable
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-167-windows-qa-logs
+          path: |
+            docfix-build/*selftest*.log
+          if-no-files-found: warn
+          retention-days: 7
