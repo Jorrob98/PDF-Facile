@@ -1,14 +1,22 @@
 'use strict';
-const {app,BrowserWindow,Menu,shell,session,dialog,ipcMain}=require('electron');
+const {app,BrowserWindow,Menu,shell,session,dialog,ipcMain,safeStorage}=require('electron');
 const http=require('http'),https=require('https'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {spawn}=require('child_process');
 const {registerOcrHandlers}=require('./ocr-cloud-main');
+const {registerRecovery}=require('./app/recovery-main.cjs');
 
 let server=null, mainWindow=null, logFile=null, quitting=false, pendingSecondInstance=false, updateReceiptStatus=null;
 const SELF_TEST=process.argv.includes('--self-test');
 const root=path.join(__dirname,'app');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.wasm':'application/wasm','.onnx':'application/octet-stream','.gz':'application/gzip','.pdf':'application/pdf'};
 
+registerRecovery({app,ipcMain,safeStorage,authorize:event=>{
+ try{
+  return !!mainWindow&&!mainWindow.isDestroyed()&&event.sender===mainWindow.webContents&&
+   event.senderFrame===mainWindow.webContents.mainFrame&&server?.listening&&
+   new URL(event.senderFrame.url).origin==='http://127.0.0.1:'+server.address().port;
+ }catch{return false;}
+}});
 function initLog(){
   try{
     const dir=path.join(app.getPath('userData'),'logs');
@@ -24,7 +32,7 @@ function log(...parts){
   console.log(line.trim());
 }
 function requiredStartupFiles(){
-  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-opencv-geometry.js','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
+  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-opencv-geometry.js','recovery-main.cjs','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
 }
 function requiredEngineFiles(){
   return [
