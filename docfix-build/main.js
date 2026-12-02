@@ -268,8 +268,11 @@ async function runSelfTest(){
          const sourceQuad=[{x:.05,y:.05},{x:.95,y:.05},{x:.95,y:.95},{x:.05,y:.95}];
          const entry={kind:'raster',processed:upside,sourceQuad,cropVerified:false,manualPending:true,geometryReview:true,qualityReview:true,review:true,orientationReview:true,rotation:0};
          out.landscapeLogic=landscape.decide(passes)?.angle===180&&!landscape.decide([pass('natural')])&&!landscape.decide([pass('natural'),pass('contrast',{...yes180,angle:0},{...no0,angle:180})])&&!landscape.decide([pass('header')])&&!landscape.decide([pass('natural'),pass('natural')])&&landscape.eligible(entry)&&!landscape.eligible({...entry,pageProtected:true});
-         const upsideDecision=await window.DocFixDesktopDiagnostics.probeLandscape(upside);
-         const uprightDecision=await window.DocFixDesktopDiagnostics.probeLandscape(upright);
+         const batch=await window.DocFixDesktopDiagnostics.probeLandscapeBatch([upside,upright]);
+         const [upsideDecision,uprightDecision]=batch.decisions;
+         console.warn('DOCFIX_LANDSCAPE_QA_MS '+Math.round(batch.elapsedMs)+' WORKER_STARTS '+batch.starts);
+         out.landscapeBatchReuse=batch.starts===1&&batch.decisions.length===2;
+         out.landscapeBatchPerformance=Number.isFinite(batch.elapsedMs)&&batch.elapsedMs<=12000;
          out.landscapeNativeOCR=upsideDecision?.angle===180&&uprightDecision?.angle===0;
          out.landscapeUnchangedSafety=landscape.apply(entry,upsideDecision,window.DocFixGroup2.rotateCanvas)&&entry.sourceQuad===sourceQuad&&entry.cropVerified===false&&entry.manualPending===true&&entry.geometryReview===true&&entry.qualityReview===true&&entry.review===true&&entry.rotation===180&&entry.processed.width===upright.width&&entry.processed.height===upright.height;
          if(entry.processed!==upside)entry.processed.width=entry.processed.height=1;
