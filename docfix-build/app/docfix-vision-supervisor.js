@@ -111,6 +111,26 @@
   if(chosen.some((x,i)=>!compatible(a[i].quad,b[x.i].quad,w,h)))return null;
   return chosen.map((x,i)=>({geometry:a[i],region:b[x.i]}));
  }
+ // Global contours may miss a pale card because they use image-wide
+ // thresholds. A bounded source ROI has its own contrast and geometry.
+ // No synthesized pixels, and no new page unless the existing region
+ // detector already proposed it. Independent contour check is mandatory.
+ async function regionalContour(source,region){
+  const q=region?.quad;if(!safe(q))return null;
+  const w=source.width,h=source.height,l=Math.min(...q.map(p=>p.x)),r=Math.max(...q.map(p=>p.x)),t=Math.min(...q.map(p=>p.y)),b=Math.max(...q.map(p=>p.y));
+  const x0=Math.max(0,Math.floor((l-(r-l)*.23)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.23)*w)),
+   y0=Math.max(0,Math.floor((t-(b-t)*.23)*h)),y1=Math.min(h,Math.ceil((b+(b-t)*.23)*h));
+  const sw=x1-x0,sh=y1-y0,s=Math.min(1,1000/Math.max(sw,sh));
+  if(Math.min(sw,sh)<100)return null;
+  const c=document.createElement('canvas');c.width=Math.round(sw*s);c.height=Math.round(sh*s);
+  try{
+   const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,x0,y0,sw,sh,0,0,c.width,c.height);
+   const candidates=await window.DocFixOpenCV?.detect?.(c)||[];
+   if(candidates.length!==1||candidates[0].methods?.length<2)return null;
+   const candidate={...candidates[0],quad:candidates[0].quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))};
+   return compatible(q,candidate.quad,w,h)?candidate:null;
+  }finally{c.width=c.height=1;}
+ }
  async function proposeGroup(source,regions){
   if(!source?.width||!source?.height||!Array.isArray(regions)||regions.length<2||regions.length>4)return null;
   try{
@@ -118,7 +138,14 @@
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
    // alone are sufficient. Require neural + source-pixel support per ROI.
    const contours=await window.DocFixOpenCV?.detect?.(source)||[];
-   const pairs=matchGroups(contours,regions,source.width,source.height);
+   let pairs=matchGroups(contours,regions,source.width,source.height);
+   if(!pairs){
+    // If a valid global group is contradictory, do not cherry-pick ROIs.
+    if(contours.length>=2)return null;
+    const local=[];
+    for(const region of regions){const c=await regionalContour(source,region);if(!c)return null;local.push(c);}
+    pairs=matchGroups(local,regions,source.width,source.height);
+   }
    if(!pairs)return null;
    const result=[];
    for(const p of pairs){
