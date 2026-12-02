@@ -410,8 +410,15 @@
    }catch(error){console.warn('DocFix: confronto fisico indipendente non conclusivo',error);}
   }
   if(independentlyVerified){
-   const photo=photometricQuad(rgba,w,h,corners)||photometricQuad(rgba,w,h,corners,true);
-   if(photo)quad=photo;else independentlyVerified=false;
+   const photo=photometricQuad(rgba,w,h,corners);
+   if(photo)quad=photo;
+   else{
+    // The full 100k trial found two unsafe subpixel-only approvals.
+    // Preserve this extra proposal for manual review, never authorize PDF.
+    const preview=photometricQuad(rgba,w,h,corners,true);
+    if(preview)quad=preview;
+    independentlyVerified=false;
+   }
   }
   return {quad,matchedSides:4,physicallyVerified:independentlyVerified,
    verified:independentlyVerified,needsReview:!independentlyVerified,
