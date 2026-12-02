@@ -13,7 +13,15 @@ const fixtures=[
  ['TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',.90,'cf','retro'],
  ['CODICE FISCALE',.99,null,null],
  ['PATENTE DI GUIDA\nCARTA DI IDENTITÀ',.98,null,null],
- ['TESSERA SANITARIA\nCODICE FISCALE',.3,null,null]
+ ['TESSERA SANITARIA\nCODICE FISCALE',.3,null,null],
+ ['PASSAPORTO\nPASSAPORTO NUMERO\nCOGNOME\nNOME',.95,'passport','pagina dati'],
+ ['DOCUMENTO UNICO DI CIRCOLAZIONE\nTARGA\nPROPRIETA VEICOLO',.90,'du',null],
+ ['CARTA DI CIRCOLAZIONE\nTARGA\nTELAIO',.90,'registration',null],
+ ['VISURA ORDINARIA\nREGISTRO DELLE IMPRESE\nREA',.91,'company-register',null],
+ ['CERTIFICATO DI CONFORMITÀ\nOMOLOGAZIONE\nTELAIO',.95,'coc',null],
+ ['Si allega carta di circolazione',.95,null,null],
+ ['CARTA DI CIRCOLAZIONE\nTARGA\nTELAIO\nPATENTE DI GUIDA',.95,null,null],
+ ['DOCUMENTO UNICO DI CIRCOLAZIONE\nTARGA\nVEICOLO',.4,null,null]
 ];
 for(const [text,confidence,type,side] of fixtures){
  const r=classify(text,confidence);
@@ -29,4 +37,4 @@ assert.ok(edges.includes('contourSeed(rgba,w,h,rough)')&&edges.includes('oriente
 assert.ok(edges.includes('retry?.physicallyVerified===true'),'retry may never bypass final safety gate');
 assert.ok(edges.includes('cornersSupported&&continuousSides&&visibleMaterialAtCorners&&orientationAgreement'),'all physical gates retained');
 assert.ok(read('group5-export.js').includes('await verifyRaster(blob,entries.length)'));
-console.log('PASS: 8 local OCR semantic fixtures, offline settings, PDF and geometric retry source contracts');
+console.log('PASS: 16 local OCR semantic fixtures, offline settings, PDF and geometric retry source contracts');
