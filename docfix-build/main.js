@@ -38,7 +38,7 @@ function requiredEngineFiles(){
   return [
     'vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdf-lib/pdf-lib.min.js',
     'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tessdata/eng.traineddata.gz','vendor/tessdata/ita.traineddata.gz',
-    'docfix-neural-edges.js','docfix-vision-supervisor.js','docfix-card-finish.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
+    'docfix-neural-edges.js','docfix-vision-supervisor.js','docfix-card-finish.js','docfix-landscape-orientation.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
   ];
 }
 function validateStartupBundle(){
@@ -259,6 +259,21 @@ async function runSelfTest(){
          const portrait=window.DocFixGroup2.rotateCanvas(upright,90);
          const decision=await window.DocFixDesktopDiagnostics.probeCardFinish(portrait);
          out.cardFinishNativeOCR=decision?.angle===270&&decision.cie===true;
+
+         const landscape=window.DocFixLandscapeOrientation;
+         const yes180={angle:180,text:'CARTA DI IDENTITA REPUBBLICA ITALIANA COGNOME DATE OF BIRTH NATIONALITY',confidence:82},no0={angle:0,text:'random words',confidence:92};
+         const pass=(mode,a=yes180,b=no0)=>({mode,readings:[a,b]});
+         const passes=[pass('natural'),pass('contrast')];
+         const upside=window.DocFixGroup2.rotateCanvas(upright,180);
+         const sourceQuad=[{x:.05,y:.05},{x:.95,y:.05},{x:.95,y:.95},{x:.05,y:.95}];
+         const entry={kind:'raster',processed:upside,sourceQuad,cropVerified:false,manualPending:true,geometryReview:true,qualityReview:true,review:true,orientationReview:true,rotation:0};
+         out.landscapeLogic=landscape.decide(passes)?.angle===180&&!landscape.decide([pass('natural')])&&!landscape.decide([pass('natural'),pass('contrast',{...yes180,angle:0},{...no0,angle:180})])&&!landscape.decide([pass('header')])&&!landscape.decide([pass('natural'),pass('natural')])&&landscape.eligible(entry)&&!landscape.eligible({...entry,pageProtected:true});
+         const upsideDecision=await window.DocFixDesktopDiagnostics.probeLandscape(upside);
+         const uprightDecision=await window.DocFixDesktopDiagnostics.probeLandscape(upright);
+         out.landscapeNativeOCR=upsideDecision?.angle===180&&uprightDecision?.angle===0;
+         out.landscapeUnchangedSafety=landscape.apply(entry,upsideDecision,window.DocFixGroup2.rotateCanvas)&&entry.sourceQuad===sourceQuad&&entry.cropVerified===false&&entry.manualPending===true&&entry.geometryReview===true&&entry.qualityReview===true&&entry.review===true&&entry.rotation===180&&entry.processed.width===upright.width&&entry.processed.height===upright.height;
+         if(entry.processed!==upside)entry.processed.width=entry.processed.height=1;
+         upside.width=upside.height=1;
          portrait.width=portrait.height=upright.width=upright.height=1;
         }
         {
