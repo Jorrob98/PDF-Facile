@@ -38,7 +38,7 @@ function requiredEngineFiles(){
   return [
     'vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdf-lib/pdf-lib.min.js',
     'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tessdata/eng.traineddata.gz','vendor/tessdata/ita.traineddata.gz',
-    'docfix-neural-edges.js','docfix-vision-supervisor.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
+    'docfix-neural-edges.js','docfix-vision-supervisor.js','docfix-card-finish.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
   ];
 }
 function validateStartupBundle(){
@@ -249,6 +249,18 @@ async function runSelfTest(){
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
+        {
+         const f=window.DocFixCardFinish;
+         const yes={angle:270,text:'CARTA DI IDENTITA REPUBBLICA ITALIANA COGNOME DATE OF BIRTH NATIONALITY',confidence:80},no={angle:90,text:'random words',confidence:90};
+         const e={kind:'raster',manualPending:true,orientationReview:true,processed:{width:758,height:1367},original:{width:857,height:1449},sourceQuad:[{x:.12,y:.015},{x:.98,y:.049},{x:.975,y:.943},{x:.09,y:.959}]};
+         out.cardFinishLogic=f.decide([yes,no])?.angle===270&&!f.decide([yes,{...yes,angle:90}])&&!f.decide([yes,{...no,angle:0}])&&!f.decide([{...yes,confidence:20},no])&&f.eligible(e)&&f.canExpand(e)&&!f.canExpand({...e,twoUp:true})&&!f.eligible({...e,manualPending:false})&&!f.eligible({...e,pageProtected:true})&&!f.eligible({...e,singleNearFrameProtected:true});
+         const upright=document.createElement('canvas');upright.width=1000;upright.height=620;
+         const cg=upright.getContext('2d');cg.fillStyle='#e6eceb';cg.fillRect(0,0,1000,620);cg.fillStyle='#15233d';cg.font='bold 43px Arial';cg.fillText('REPUBBLICA ITALIANA',55,90);cg.fillText('CARTA DI IDENTITA',55,155);cg.font='34px Arial';cg.fillText('COGNOME / SURNAME',55,245);cg.fillText('DATE OF BIRTH',55,310);cg.fillText('NATIONALITY',55,375);cg.fillText('DATE OF EXPIRY',55,440);cg.fillText('FISCAL CODE',55,505);
+         const portrait=window.DocFixGroup2.rotateCanvas(upright,90);
+         const decision=await f.probe(portrait,async(c,psm)=>{const w=await osdWorker();const r=await deadline((async()=>{await w.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return w.recognize(c)})(),7000);return {text:r?.data?.text,confidence:r?.data?.confidence};});
+         out.cardFinishNativeOCR=decision?.angle===270&&decision.cie===true;
+         portrait.width=portrait.height=upright.width=upright.height=1;
+        }
         {
          const rect=(x,y,w,h)=>({quad:[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]});
          const a=rect(.05,.1,.4,.25),b=rect(.55,.1,.4,.25),c=rect(.05,.5,.4,.25),d=rect(.3,.1,.4,.25),edge=rect(0,.1,.4,.25);
