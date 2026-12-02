@@ -3,6 +3,7 @@
 // Windows safeStorage protects the AES key; metadata and originals use GCM.
 // No unencrypted fallback, no filesystem paths supplied by the renderer.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
+const {validate:validateEdit}=require('./recovery-edit.js');
 const MAX_FILE=45*1024*1024,MAX_TOTAL=100*1024*1024,MAX_FILES=12,TTL=24*3600*1000;
 const validHash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -47,7 +48,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
     throw Error('File di ripristino non valido');
    return {hash:x.hash,name:x.name,size:x.size,type:String(x.type||'').slice(0,80),
     lastModified:Number.isSafeInteger(x.lastModified)?x.lastModified:0,
-    mode:['page','cards'].includes(x.mode)?x.mode:'auto'};
+    mode:['page','cards'].includes(x.mode)?x.mode:'auto',...(x.edit==null?{}:{edit:validateEdit(x.edit)})};
   });
   if(out.reduce((n,x)=>n+x.size,0)>MAX_TOTAL)throw Error('Copia di ripristino troppo grande');
   return out;
