@@ -11,3 +11,5 @@
 2026-12-01: central vision supervisor V1 + isolated permit classifier dependency fix.
 
 2026-12-01: preserve verified legacy provisional previews when vision supervisor abstains; compare targeted real photos.
+
+2026-12-02: candidate 1.9.68 V2 group supervision, NSIS discovery and block subpixel-only auto approvals.
