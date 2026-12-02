@@ -2261,26 +2261,36 @@ async function readCardFinishText(c,psm){
 }
 // Separate bilingual worker for the new landscape probe: do not change the
 // existing English portrait worker or interfere with the background OCR queue.
-async function withLandscapeReader(use){
- let worker=null,closed=false;
+function newLandscapeSession(){return {worker:null,startup:null,closed:false,starts:0};}
+async function closeLandscapeSession(s){
+ if(!s||s.closed)return;
+ s.closed=true;
+ const worker=s.worker;s.worker=null;
+ if(worker){try{await deadline(worker.terminate(),2500);}catch{}}
+}
+async function withLandscapeReader(use,session=null){
+ const owned=!session,s=session||newLandscapeSession();
  try{
-  if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
-  const url=p=>new URL(p,document.baseURI).href;
-  const startup=window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true}).then(async w=>{if(closed){await w.terminate();throw Error('OCR locale scaduto');}worker=w;return w;});
-  await deadline(startup,12000);
+  if(s.closed)throw Error('OCR locale non disponibile per questo gruppo');
+  if(!s.startup){
+   if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
+   const url=p=>new URL(p,document.baseURI).href;
+   s.starts++;
+   s.startup=window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true}).then(async w=>{if(s.closed){await w.terminate();throw Error('OCR locale scaduto');}s.worker=w;return w;});
+  }
+  const worker=await deadline(s.startup,12000);
   return await use(async(c,psm)=>{
+   if(s.closed)throw Error('OCR locale chiuso');
    const r=await deadline((async()=>{await worker.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return worker.recognize(c)})(),7000);
    return {text:String(r?.data?.text||''),confidence:Number(r?.data?.confidence)||0};
   });
- }finally{
-  closed=true;
-  if(worker){try{await deadline(worker.terminate(),2500);}catch{}}
- }
+ }catch(error){await closeLandscapeSession(s);throw error;}
+ finally{if(owned)await closeLandscapeSession(s);}
 }
-async function finishLandscapeEntries(results){
+async function finishLandscapeEntries(results,session=null){
  const o=window.DocFixLandscapeOrientation;
  const candidates=results.filter(e=>o?.eligible(e));
- if(!candidates.length)return;
+ if(!candidates.length||session?.closed)return;
  try{
   await withLandscapeReader(async read=>{
    for(const e of candidates){
@@ -2289,8 +2299,15 @@ async function finishLandscapeEntries(results){
     if(!decision||!o.apply(e,decision,window.DocFixGroup2.rotateCanvas))continue;
     if(previous!==e.original&&previous!==e.processed)previous.width=previous.height=1;
    }
-  });
+  },session);
  }catch(error){console.warn('DocFix: verifica bilingue del verso non conclusiva');}
+}
+async function probeLandscapeBatch(canvases){
+ const s=newLandscapeSession(),started=performance.now(),decisions=[];
+ try{
+  for(const c of canvases)decisions.push(await withLandscapeReader(read=>window.DocFixLandscapeOrientation.probe(c,read),s));
+  return {decisions,starts:s.starts,elapsedMs:performance.now()-started};
+ }finally{await closeLandscapeSession(s);}
 }
 async function makeImageEntries(file,index,total=1,meta={}){
  const results=await makeImageEntriesBase(file,index,total,meta);
@@ -2309,7 +2326,7 @@ async function makeImageEntries(file,index,total=1,meta={}){
    if(previous!==e.original&&previous!==e.processed)previous.width=previous.height=1;
   }catch(error){console.warn('DocFix: verifica del verso non conclusiva');}
  }
- await finishLandscapeEntries(results);
+ await finishLandscapeEntries(results,meta.landscapeSession||null);
  return results;
 }
 async function makeImageEntriesBase(file,index,total=1,meta={}){
@@ -2839,7 +2856,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
  return [{kind:'raster',original,...fixed,source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false}];
 }
 window.DocFixDesktopDiagnostics=Object.freeze({
- makeImageEntries,probableMobileScreenshot,probeCardFinish:(c)=>window.DocFixCardFinish.probe(c,readCardFinishText),probeLandscape:(c)=>withLandscapeReader(read=>window.DocFixLandscapeOrientation.probe(c,read)),
+ makeImageEntries,probableMobileScreenshot,probeCardFinish:(c)=>window.DocFixCardFinish.probe(c,readCardFinishText),probeLandscape:(c)=>withLandscapeReader(read=>window.DocFixLandscapeOrientation.probe(c,read)),probeLandscapeBatch,
  multiCardCandidates,stackedCardCandidatesByGap,stackedCardCandidatesRecovery,chooseMultiCardMode,
  pairedFourCards,regroupTwoFileFourCards,regroupLatestTwoUpSources,planSixCardOrder,regroupSixCards,manualOrderState:()=>manuallyOrdered,
  twoByTwoCandidateMeta,twoByTwoState,threeByTwoState,rebuildSourceAsTwoUp,
@@ -3415,7 +3432,7 @@ async function recoverIncompleteTwoByTwo(){
 }
 async function drainPending(){
  if(processing||exporting||!pending.length)return;
- const token=sequence;processing=true;busy=true;completedInBatch=0;totalInBatch=pending.length;dl.disabled=true;
+ const token=sequence,landscapeSession=newLandscapeSession();processing=true;busy=true;completedInBatch=0;totalInBatch=pending.length;dl.disabled=true;
  try{
   $('progress-wrap').hidden=false;progress(0,totalInBatch);repaint();
   while(token===sequence&&pending.length){
@@ -3436,7 +3453,7 @@ async function drainPending(){
     }
     const batch=(/\.pdf$/i.test(f.name)||f.type==='application/pdf')
       ?await makePdfEntries(f,item.id,token)
-      :await makeImageEntries(f,item.id,Math.max(1,entries.length+pending.length+1),item);
+      :await makeImageEntries(f,item.id,Math.max(1,entries.length+pending.length+1),{...item,landscapeSession});
     if(token!==sequence)return;
     if(entries.length+batch.length>MAX_PAGES)throw Error('Limite di 40 pagine raggiunto; questo file non è stato aggiunto.');
     entries.push(...batch);
@@ -3452,6 +3469,7 @@ async function drainPending(){
    }finally{if(token===sequence){activeSource=null;completedInBatch++;progress(completedInBatch,totalInBatch);repaint();await wait()}}
   }
  }finally{
+  await closeLandscapeSession(landscapeSession);
   if(token===sequence){
    // No inferred fourth page. The operator can use the explicit manual
    // split control, which keeps both unverified outputs PDF-locked.
