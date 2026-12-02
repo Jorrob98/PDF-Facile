@@ -1,0 +1,28 @@
+/* Compact results only; the original canvases, editor and PDF are unchanged. */
+body.has-document #workspace{margin:12px auto 22px!important}
+body.has-document #workspace .result-header{padding:4px 0!important;gap:8px!important}
+body.has-document #workspace .result-header h2{font-size:clamp(20px,2.1vw,26px)!important;margin:2px 0 0!important;letter-spacing:-.6px!important}
+body.has-document #workspace .status{margin:5px 0 4px!important;min-height:18px!important}
+body.has-document #workspace .review-row{padding:4px 0!important;margin:4px 0 8px!important}
+body.has-document #workspace .batch-toolbar{gap:7px!important;margin:6px 0 9px!important}
+body.has-document #workspace .pages{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;align-items:start}
+body.has-document #workspace .page-card{min-width:0;border-radius:13px!important}
+body.has-document #workspace .preview{height:clamp(150px,21vh,210px)!important;min-height:0!important;padding:8px!important}
+body.has-document #workspace .preview img{max-width:100%!important;max-height:100%!important;width:auto;height:auto;object-fit:contain!important}
+body.has-document #workspace .tag{left:6px!important;top:6px!important;padding:4px 6px!important;font-size:10px!important;max-width:calc(100% - 12px);white-space:normal}
+body.has-document #workspace .page-number{right:6px!important;bottom:6px!important;font-size:10px!important;padding:3px 5px!important}
+body.has-document #workspace .page-card .card-info{padding:8px 10px!important;min-width:0}
+body.has-document #workspace .card-info strong{font-size:13px!important}
+body.has-document #workspace .card-info small{margin-top:3px!important;min-height:0!important;line-height:1.3!important}
+body.has-document #workspace .page-card .card-controls{margin-top:6px!important}
+body.has-document #workspace .page-card .card-controls button{min-height:34px!important;padding:6px 8px!important;font-size:12px!important}
+body.has-document #workspace .card-extra{margin-top:3px!important;padding-top:0!important}
+body.has-document #workspace .card-extra>summary{padding:5px 0!important}
+body.has-document #workspace .ocr-page-status{min-height:30px!important;margin-top:4px!important;padding:5px 7px!important;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
+body.has-document #workspace .advanced-options{margin:10px 0!important}
+/* Keep export in document flow: the floating bar previously covered cards. */
+body.has-document #workspace .action-bar{position:static!important;margin:10px auto 6px!important;padding:6px!important;gap:7px!important;flex-wrap:wrap!important}
+body.has-document #workspace .action-bar .download,body.has-document #workspace .action-bar .reset{min-height:40px!important;padding:8px 13px!important;font-size:13px!important}
+@media(min-width:900px){body.has-document #workspace .pages{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media(min-width:1180px){body.has-document #workspace .pages{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+@media(max-width:540px){body.has-document #workspace .pages{grid-template-columns:1fr!important}body.has-document #workspace .preview{height:200px!important}}

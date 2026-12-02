@@ -72,7 +72,7 @@ jobs:
           foreach($f in $expected.Keys){
             if((git hash-object $f) -ne $expected[$f]){throw "Recovery source differs from tested blob: $f"}
           }
-          foreach($t in @('qa-recovery-edit-172.cjs','qa-recovery-failure-172.cjs','qa-vault-boundaries-172.cjs','qa-recovery-order-172.cjs','qa-update-manifest-172.cjs','qa-update-stream-172.cjs')){
+          foreach($t in @('qa-recovery-edit-172.cjs','qa-recovery-failure-172.cjs','qa-vault-boundaries-172.cjs','qa-recovery-order-172.cjs','qa-update-manifest-172.cjs','qa-update-stream-172.cjs','qa-compact-results-172.cjs')){
             node $t
             if($LASTEXITCODE -ne 0){throw "Recovery regression failed: $t"}
           }
