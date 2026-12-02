@@ -14,14 +14,19 @@
   "realOCR": "Native local Tesseract English with bundled traineddata, not packaged WASM; Windows packaged OCR test required",
   "geometry": "Actual import source, OpenCV and ONNX WASM; conservative original fallback for manualPending. Changed previews visually checked, not all crops certified",
   "files": {
-    "docfix-build/app/index.html": "47bd2c44bc9b799a59db01e0c09e119212cb6cf2",
+    "docfix-build/app/index.html": "b0ac6a022dee5b5777eecd61fe3b1b4ccd2b2c8c",
     "docfix-build/app/docfix-card-finish.js": "99cfa0c8eb70f8d19e06da799caebf42477860dd",
     "docfix-build/main.js": "3a96cbd424179e480694f263227e756bebe2449c"
   },
   "followup": {
     "type": "OCR helper extraction, same body; packaged test uses same helper as import",
     "originalRealQaPreserved": true,
-    "fullRealRerunAfterRefactor": false
+    "fullRealRerunAfterRefactor": false,
+    "localWorkerPathFix": {
+      "reason": "native Windows test exposed undefined abs in osdWorker",
+      "verified": "Chromium URL resolution fixture for worker, core and language resources; actual WASM startup must pass packaged Windows regression",
+      "fullRealRerunAfterPathFix": false
+    }
   },
   "originalFiles": {
     "docfix-build/app/index.html": "0e4405072b9ddd6ba67085a56eab755d5bccbb87",
