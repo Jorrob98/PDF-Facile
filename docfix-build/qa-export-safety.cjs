@@ -37,9 +37,9 @@ module.exports=(async()=>{
  const emergencyEnd=src.indexOf("$('download-ready').onclick",emergencyStart);
  assert.ok(eStart>=0&&eEnd>eStart&&emergencyEnd>emergencyStart);
  const statusMessages=[];
- const exportPdf=new Function('busy','exporting','emergencyExporting','pending','entries','status',
+ const exportPdf=new Function('busy','exporting','emergencyExporting','pending','entries','status','window',
   src.slice(eStart,eEnd)+';return exportPdf;')(
-   false,false,false,[],[{manualPending:true}],m=>statusMessages.push(m));
+   false,false,false,[],[{manualPending:true}],m=>statusMessages.push(m),{DocFixOcrOrientation:{eligible:()=>false}});
  await exportPdf();
  const saveAvailablePages=new Function('exporting','emergencyExporting','entries','status',
   src.slice(emergencyStart,emergencyEnd)+';return saveAvailablePages;')(
