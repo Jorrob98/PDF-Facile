@@ -38,7 +38,7 @@ function requiredEngineFiles(){
   return [
     'vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdf-lib/pdf-lib.min.js',
     'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tessdata/eng.traineddata.gz','vendor/tessdata/ita.traineddata.gz',
-    'docfix-neural-edges.js','docfix-vision-supervisor.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
+    'docfix-neural-edges.js','docfix-vision-supervisor.js','docfix-ocr-orientation.js','vendor/opencv/opencv.js','vendor/docfix-ml/ort.min.js','vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx'
   ];
 }
 function validateStartupBundle(){
@@ -249,6 +249,15 @@ async function runSelfTest(){
         const cvTwo=await window.DocFixOpenCV.detect(cvFixture('#234b79',2));
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
+        {
+         const o=window.DocFixOcrOrientation;
+         const yes={angle:180,text:'TESSERA SANITARIA REPUBBLICA ITALIANA CODICE FISCALE',confidence:79};
+         const no={angle:0,text:'random words',confidence:95};
+         const opposite={angle:0,text:'CARTA DI IDENTITA REPUBBLICA ITALIANA COGNOME',confidence:85};
+         out.ocrOrientationV3=o.choose([yes,no])?.angle===180&&!o.choose([yes,opposite])&&
+          !o.choose([no,{...no,angle:180}])&&!o.select([[yes,no],[{...no,angle:180},opposite]])&&
+          o.select([[yes,no],[no,{...no,angle:180}]])?.angle===180&&!o.choose([yes,{...no,angle:90}]);
+        }
         {
          const rect=(x,y,w,h)=>({quad:[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]});
          const a=rect(.05,.1,.4,.25),b=rect(.55,.1,.4,.25),c=rect(.05,.5,.4,.25),d=rect(.3,.1,.4,.25),edge=rect(0,.1,.4,.25);
