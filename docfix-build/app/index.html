@@ -2309,11 +2309,42 @@ async function probeLandscapeBatch(canvases){
   return {decisions,starts:s.starts,elapsedMs:performance.now()-started};
  }finally{await closeLandscapeSession(s);}
 }
+function retryPortraitPair(results){
+ const api=window.DocFixPortraitPairRetry,scan=window.DocFixScanner;
+ if(!api||!scan||results.length!==2||results.some(e=>e.kind!=='raster'||e.pageProtected||e.singleNearFrameProtected||e.contactGroup||e.cropVerified===true||e.manualPending!==true||!scan.validQuad(e.sourceQuad)))return false;
+ const original=results[0].original;
+ if(!original||results.some(e=>e.original!==original))return false;
+ const pair=api.match(results,api.detect(original));
+ if(!pair||!window.DocFixPairProof?.geometry?.(original,pair)?.ok)return false;
+ const staged=[],owned=new Set();
+ try{
+  for(const candidate of pair){
+   if(!scan.validQuad(candidate.quad))throw Error('Angoli non validi');
+   const raw=scan.process(original,{crop:true,quad:candidate.quad,rotation:0,filter:'original',strength:0},4200);
+   if(raw&&raw!==original)owned.add(raw);
+   if(!raw?.width||raw.height/raw.width<1.3||raw.height/raw.width>2)throw Error('Proporzioni non valide');
+   let processed=rotate(raw,90),rotation=90;
+   if(processed!==original)owned.add(processed);
+   const blue=window.DocFixBlueCardOrientation?.decide?.(processed);
+   let verifiedOrientation=blue?.trustworthy===true;
+   if(verifiedOrientation&&blue.angle===180){processed=rotate(processed,180);owned.add(processed);rotation=270;}
+   if(!processed?.width||processed.width/processed.height<1.3||nearlyBlankCandidate(processed))throw Error('Anteprima non valida');
+   const quality=qualityAudit(processed,null);
+   staged.push({processed,rotation,sourceQuad:candidate.quad,review:true,manualPending:true,cropVerified:false,cropped:false,geometryReview:true,visualProvisional:true,orientationReview:!verifiedOrientation,ocrOrientationState:verifiedOrientation?'verified-blue-band':null,qualityReview:quality.review,qualityIssues:quality.issues,qualityMetrics:quality.metrics,portraitPairRetry:true,how:'Due tessere: ritaglio originale e normalizzazione orizzontale · '+(candidate.fitted?'quattro lati proposti':'bordo debole con margine protettivo')+' · conferma i bordi'});
+  }
+  const prior=new Set(results.map(e=>e.processed));
+  for(let i=0;i<2;i++)Object.assign(results[i],staged[i]);
+  for(const canvas of prior)if(canvas&&canvas!==original&&!staged.some(e=>e.processed===canvas))canvas.width=canvas.height=1;
+  return true;
+ }catch(error){console.warn('DocFix: recupero tessere verticali non conclusivo');return false;}
+ finally{for(const canvas of owned)if(canvas!==original&&!results.some(e=>e.processed===canvas))canvas.width=canvas.height=1;}
+}
 async function makeImageEntries(file,index,total=1,meta={}){
  const results=await makeImageEntriesBase(file,index,total,meta);
  if((meta.documentMode||documentMode())==='page'||cropMode()!=='smart')return results;
+ retryPortraitPair(results);
  for(const e of results){
-  if(!window.DocFixCardFinish?.eligible?.(e))continue;
+  if(e.portraitPairRetry||!window.DocFixCardFinish?.eligible?.(e))continue;
   const previous=e.processed;
   try{
    const corrected=await window.DocFixCardFinish.finish(e,readCardFinishText);
@@ -3753,4 +3784,4 @@ dl.onclick=()=>entries.some(e=>e.manualPending===true)?exportOriginalsSafely():e
  
 
 })();
-</script><script src="./recovery-edit.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>
+</script><script src="./docfix-portrait-pair-retry.js"></script><script src="./recovery-edit.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>
