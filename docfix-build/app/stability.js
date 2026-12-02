@@ -104,8 +104,9 @@
      }
    };
  }
+ let updateInFlight=false;
  async function refreshUpdateButton(button){
-   if(!button)return;
+   if(!button||updateInFlight)return;
    button.disabled=false;button.classList.remove('available');
    if(!window.DocFixUpdater){button.hidden=true;return}
    button.hidden=false;
@@ -127,11 +128,16 @@
  }
  async function handleUpdate(button){
    if(!window.DocFixUpdater){button.hidden=true;return}
+   if(updateInFlight)return;
+   if(document.body.classList.contains('has-document')){toast('Completa e salva la pratica, poi avvia un nuovo documento prima di aggiornare.');return;}
+   updateInFlight=true;
+   let launching=false;
    button.disabled=true;
    try{
      const r=await window.DocFixUpdater.check();
      if(!r?.ok)throw Error(r?.error||'Controllo aggiornamenti non riuscito');
      if(!r.available){button.disabled=false;await refreshUpdateButton(button);return}
+     if(document.body.classList.contains('has-document')){toast('È stata aperta una pratica. Completa il lavoro prima di aggiornare.');return;}
      openUpdateProgress(r.latest);
      const view=progressView(r.latest);
      button.hidden=true;
@@ -145,12 +151,16 @@
          document.querySelector('.docfix-update-modal')?.remove();
          button.disabled=false;await refreshUpdateButton(button);return;
        }
+       launching=install.launching===true;
        view?.update({percent:99,message:'Installer avviato · verifico la nuova versione al prossimo avvio',etaSeconds:null});
      }finally{setTimeout(()=>{try{unsubscribe()}catch{}},10000)}
    }catch(e){
      console.error(e);progressView()?.error(e?.message||e);
      toast('Aggiornamento non riuscito: '+(e?.message||e),'error');
-     button.disabled=false;button.hidden=false;button.textContent='↻ Riprova aggiornamento';
+     document.querySelector('.docfix-update-modal')?.remove();
+     button.disabled=false;button.hidden=false;button.textContent='↻ Riprova aggiornamento';button.title=String(e?.message||e);
+   }finally{
+     if(!launching){updateInFlight=false;button.disabled=false;}
    }
  }
  window.addEventListener('error',e=>{console.error('DocFix runtime error',e.error||e.message);toast('DocFix ha rilevato un problema inatteso. La pratica resta aperta: prova di nuovo oppure avvia un nuovo documento.');});
