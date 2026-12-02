@@ -18,7 +18,68 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: ./.github/workflows/docfix-172-publish-tested.yml
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: '46935375867'
+      TESTED_SHA: 'e8ccb0a3b0c6fc76b4ca5fa13f55a2fdde86bd50'
+    steps:
+      - name: Verify completed Windows run and retrieve exact candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $repo=$env:GITHUB_REPOSITORY
+          $run=gh api "repos/$repo/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $run.head_sha -ne $env:TESTED_SHA -or $run.conclusion -ne 'success'){throw 'Test evidence mismatch'}
+          $artifact=gh api "repos/$repo/actions/artifacts/15637452115" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $artifact.expired -or $artifact.digest -ne 'sha256:ea1fc4d5a0beb247c3260c0058087a6dc732cbd01dd7c837d2cbe14bc6b81c4f'){throw 'Artifact evidence mismatch'}
+          $latest=gh api "repos/$repo/releases/latest" --jq .tag_name
+          if($LASTEXITCODE -ne 0 -or $latest -ne 'v1.9.71'){throw "Unexpected latest: $latest"}
+          gh run download $env:RUN_ID --repo $repo --name docfix-172-verified-windows-candidate --dir candidate
+          if($LASTEXITCODE -ne 0){throw 'Artifact download failed'}
+          New-Item -ItemType Directory -Path delivery -Force | Out-Null
+          $expected=@{'DocFix_Setup_1.9.72.exe'='23dbb40099433cada289eb83a0a63da8494f69935de47ff88e1107c80f7f9161';'DocFix_Aggiornamento_1.9.exe'='f03c26222df3d2f118a3cd3ed5fef79e41cf7826afd335724990424caf86a1bc';'DocFix_Ripristina_Precedente.exe'='a666b6382871f19845a42e9e14a87d30a7a83ff37d146a1a8f2f12f021623a04'}
+          foreach($name in $expected.Keys){
+            $exe=@(Get-ChildItem candidate -Recurse -File -Filter $name)
+            $sha=@(Get-ChildItem candidate -Recurse -File -Filter ($name -replace '\.exe$','.sha256'))
+            if($exe.Count -ne 1 -or $sha.Count -ne 1){throw "Missing or duplicate $name"}
+            $fields=(Get-Content $sha[0].FullName -Raw).Trim() -split '\s+'
+            if((Get-FileHash $exe[0].FullName -Algorithm SHA256).Hash -ne $expected[$name] -or $fields.Count -ne 2 -or $fields[0] -ne $expected[$name] -or $fields[1] -ne $name){throw "Digest mismatch $name"}
+            Copy-Item $exe[0].FullName delivery
+            Copy-Item $sha[0].FullName delivery
+          }
+          $e=@(Get-ChildItem candidate -Recurse -File -Filter windows-signature-evidence.json)
+          if($e.Count -ne 1){throw 'Missing signing evidence'}
+          Copy-Item $e[0].FullName delivery
+          Write-Host 'EXACT_TESTED_ARTIFACTS_VERIFIED'
+      - name: Publish only exact tested files to existing in-app stable channel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $repo=$env:GITHUB_REPOSITORY
+          $latest=gh api "repos/$repo/releases/latest" --jq .tag_name
+          if($LASTEXITCODE -ne 0 -or $latest -ne 'v1.9.71'){throw "Unexpected latest: $latest"}
+          $notes='DocFix 1.9.72: anteprime compatte; recupero ritagli e rotazione due tessere; tessera sanitaria verificata nel caso reale; bordo chiaro CIE da confermare; recupero cifrato e updater migliorati. Installazione, aggiornamento, riavvio e rollback collaudati nel run 46935375867. Eseguibili non firmati Authenticode, SHA-256 verificati; nessuna modifica alle protezioni Windows. Pubblicazione autorizzata; download live nell app non ancora collaudato. Versioni precedenti conservate.'
+          $assets=@(Get-ChildItem delivery -File | ForEach-Object {$_.FullName})
+          if($assets.Count -ne 7){throw 'Incomplete delivery'}
+          gh release create v1.9.72 @assets --repo $repo --target $env:TESTED_SHA --title 'DocFix Desktop 1.9.72' --notes $notes --draft
+          if($LASTEXITCODE -ne 0){throw 'GitHub refused release creation; repository owner authorization required'}
+          $draft=gh release view v1.9.72 --repo $repo --json isDraft,assets | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or !$draft.isDraft -or $draft.assets.Count -ne 7){throw 'Draft release incomplete'}
+          $remote=gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json | Where-Object {$_.tag_name -eq 'v1.9.72' -and $_.draft}
+          if($LASTEXITCODE -ne 0 -or !$remote -or $remote.assets.Count -ne 7){throw 'Draft metadata unavailable'}
+          foreach($asset in $remote.assets){
+            $file=Join-Path delivery $asset.name
+            if(!(Test-Path $file) -or $asset.state -ne 'uploaded' -or $asset.size -ne (Get-Item $file).Length){throw "Remote asset mismatch: $($asset.name)"}
+            $digest='sha256:'+ (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if($asset.digest -ne $digest){throw "Remote digest mismatch: $($asset.name)"}
+          }
+          gh release edit v1.9.72 --repo $repo --draft=false --prerelease=false --latest
+          if($LASTEXITCODE -ne 0){throw 'GitHub refused draft activation'}
+          $latest=gh api "repos/$repo/releases/latest" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $latest.tag_name -ne 'v1.9.72' -or $latest.assets.Count -ne 7){throw 'Stable channel not verified'}
+          Write-Host 'DOCFIX_172_PUBLISHED_AND_LATEST'
   windows-candidate:
     if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[publish-docfix-172]') }}
     runs-on: windows-latest

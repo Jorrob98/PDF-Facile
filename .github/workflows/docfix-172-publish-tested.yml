@@ -86,17 +86,7 @@ jobs:
           gh release view v1.9.72 --repo "$REPO" --json isDraft,assets > staged.json
           jq -e '.isDraft and (.assets | length == 7) and ([.assets[].name]|sort)==(["DocFix_Setup_1.9.72.exe","DocFix_Setup_1.9.72.sha256","DocFix_Aggiornamento_1.9.exe","DocFix_Aggiornamento_1.9.sha256","DocFix_Ripristina_Precedente.exe","DocFix_Ripristina_Precedente.sha256","windows-signature-evidence.json"]|sort)' staged.json
           mkdir -p staged
-          # Download draft assets by numeric API id; the public tag need not exist yet.
-          gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.9.72" and .draft==true) | .assets[] | [.url,.name] | @tsv' > assets.tsv
-          while IFS=
-          for f in delivery/*; do cmp "$f" "staged/$(basename "$f")"; done
-          gh release edit v1.9.72 --repo "$REPO" --draft=false --prerelease=false --latest
-          gh api "repos/$REPO/releases/latest" > latest.json
-          jq -e '.tag_name=="v1.9.72" and .draft==false and .prerelease==false and (.assets|length==7)' latest.json
-          echo DOCFIX_172_PUBLISHED_AND_LATEST
-\t' read -r url name; do
-            gh api -H 'Accept: application/octet-stream' "$url" > "staged/$name"
-          done < assets.tsv
+          gh release download v1.9.72 --repo "$REPO" --dir staged --pattern '*'
           for f in delivery/*; do cmp "$f" "staged/$(basename "$f")"; done
           gh release edit v1.9.72 --repo "$REPO" --draft=false --prerelease=false --latest
           gh api "repos/$REPO/releases/latest" > latest.json
