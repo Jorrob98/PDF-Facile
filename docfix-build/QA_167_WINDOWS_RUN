@@ -15,3 +15,5 @@
 2026-12-02: candidate 1.9.68 V2 group supervision, NSIS discovery and block subpixel-only auto approvals.
 
 2026-12-02: candidate 1.9.68 regional contour retry and additional OCR semantic profiles; package after synthetic fixture updates.
+
+2026-12-02: V3 experimental OCR orientation, source-pixel rotation and independent orientation review. Candidate-only; no release.
