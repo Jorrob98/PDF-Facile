@@ -4,6 +4,7 @@ const http=require('http'),https=require('https'),fs=require('fs'),path=require(
 const {spawn}=require('child_process');
 const {registerOcrHandlers}=require('./ocr-cloud-main');
 const {registerRecovery,createVault}=require('./app/recovery-main.cjs');
+const {readSmall,streamVerified,LIMIT:UPDATE_LIMIT}=require('./app/update-download.cjs');
 
 let server=null, mainWindow=null, logFile=null, quitting=false, pendingSecondInstance=false, updateReceiptStatus=null;
 const SELF_TEST=process.argv.includes('--self-test');
@@ -32,7 +33,7 @@ function log(...parts){
   console.log(line.trim());
 }
 function requiredStartupFiles(){
-  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-opencv-geometry.js','recovery-main.cjs','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
+  return ['index.html','docfix-visual-card.js','docfix-texture-card.js','docfix-card-deskew.js','docfix-fine-deskew.js','group1-safe-crop.js','card-physical-edges.js','card-onepass.js','card-texture-crop.js','card-stacked-blue-pair.js','card-guided-split.js','card-precision-editor.js','card-auto-quad-consensus.js','docfix-pwa-refresh.css','docfix-ui-refresh.js','docfix-qa-review.js','docfix-wood-single.js','docfix-wood-physical-edges.js','docfix-opencv-geometry.js','recovery-main.cjs','update-download.cjs','docfix-mark.svg','card-threeup.js','card-threeup-polish.js','card-licence-guard.js','group2-orientation.js','group3-quality.js','group5-export.js','stability.js','ocr-max.js'];
 }
 function requiredEngineFiles(){
   return [
@@ -703,26 +704,7 @@ function isNewerVersion(candidate,current){
   for(let i=0;i<3;i++){if((a[i]||0)>(b[i]||0))return true;if((a[i]||0)<(b[i]||0))return false}
   return false;
 }
-function httpsBuffer(url,headers={},redirects=0,onProgress=null,totalHint=0){
-  return new Promise((resolve,reject)=>{
-    if(redirects>6)return reject(new Error('Troppi reindirizzamenti durante il download'));
-    const req=https.get(url,{headers:{'User-Agent':'DocFix-Desktop-Updater/1.9.34','Accept':'application/vnd.github+json',...headers}},res=>{
-      const code=res.statusCode||0;
-      if(code>=300&&code<400&&res.headers.location){res.resume();return resolve(httpsBuffer(new URL(res.headers.location,url).toString(),headers,redirects+1,onProgress,totalHint));}
-      if(code!==200){res.resume();return reject(new Error('Server aggiornamenti non disponibile ('+code+')'));}
-      const chunks=[];let total=0;
-      const headerTotal=Number(res.headers['content-length'])||0,expected=headerTotal||Number(totalHint)||0;
-      res.on('data',c=>{
-        chunks.push(c);total+=c.length;
-        if(onProgress)try{onProgress(total,expected)}catch{}
-        if(total>220*1024*1024){req.destroy(new Error('Aggiornamento troppo grande'));}
-      });
-      res.on('end',()=>resolve(Buffer.concat(chunks)));
-    });
-    req.setTimeout(25000,()=>req.destroy(new Error('Timeout connessione aggiornamenti')));
-    req.on('error',reject);
-  });
-}
+function httpsBuffer(url,headers={}){return readSmall(url,headers);}
 // One update flow, one button: the latest numbered GitHub release.
 // No user-visible stable/beta/preview channel. The same /releases/latest
 // endpoint works with previously installed DocFix versions.
@@ -737,7 +719,7 @@ async function getLatestUpdate(){
   const shaName='DocFix_Aggiornamento_'+short+'.sha256';
   const exe=(data.assets||[]).find(a=>a.name===exeName);
   const sha=(data.assets||[]).find(a=>a.name===shaName);
-  if(!exe||!sha||!Number(exe.size))throw new Error('File aggiornamento incompleti: installazione annullata');
+  if(!exe||!sha||!Number.isSafeInteger(Number(exe.size))||Number(exe.size)<1||Number(exe.size)>UPDATE_LIMIT)throw new Error('File aggiornamento incompleti: installazione annullata');
   return {version,short,exeName,shaName,exeUrl:exe.browser_download_url,
     shaUrl:sha.browser_download_url,size:Number(exe.size),
     notes:String(data.body||'')};
@@ -774,24 +756,18 @@ async function downloadVerifiedUpdate(sender){
   sendUpdateProgress(sender,{phase:'metadata',percent:5,message:'Pacchetto trovato · preparo il download',total:latest.size||0});
   log('UPDATE_DOWNLOAD_START',current,'->',latest.version);
   const started=Date.now();
-  const [exe,shaRaw]=await Promise.all([
-    httpsBuffer(latest.exeUrl,{'Accept':'application/octet-stream'},0,(received,total)=>{
-      const known=total||latest.size||0,raw=known?Math.min(1,received/known):0;
-      const elapsed=Math.max(.25,(Date.now()-started)/1000),speed=received/elapsed,eta=known&&speed>1024?Math.max(0,(known-received)/speed):null;
-      sendUpdateProgress(sender,{phase:'download',percent:Math.max(6,Math.min(88,Math.round(6+raw*82))),message:'Scarico aggiornamento',downloaded:received,total:known,speed,etaSeconds:eta});
-    },latest.size),
-    httpsBuffer(latest.shaUrl,{'Accept':'text/plain'})
-  ]);
-  sendUpdateProgress(sender,{phase:'verify',percent:92,message:'Verifico integrità SHA-256…',downloaded:exe.length,total:latest.size||exe.length});
-  if(latest.size&&exe.length!==latest.size)throw new Error('Dimensione aggiornamento non valida');
+  const shaRaw=await httpsBuffer(latest.shaUrl,{'Accept':'text/plain'});
   const expected=(shaRaw.toString('utf8').match(/[a-fA-F0-9]{64}/)||[])[0]?.toLowerCase();
   if(!expected)throw new Error('Firma SHA-256 aggiornamento mancante');
-  const actual=crypto.createHash('sha256').update(exe).digest('hex');
-  if(actual!==expected)throw new Error('Verifica SHA-256 aggiornamento fallita');
-  sendUpdateProgress(sender,{phase:'save',percent:96,message:'Pacchetto verificato · preparo installazione…',downloaded:exe.length,total:exe.length,etaSeconds:4});
-  const dir=path.join(app.getPath('userData'),'updates');fs.mkdirSync(dir,{recursive:true});
-  const updater=path.join(dir,latest.exeName);fs.writeFileSync(updater,exe);
-  log('UPDATE_VERIFIED',latest.version,actual,exe.length);
+  const dir=path.join(app.getPath('userData'),'updates');
+  const updater=path.join(dir,latest.exeName);
+  const verified=await streamVerified({url:latest.exeUrl,destination:updater,size:latest.size,expected,onProgress:(received,total)=>{
+    const raw=Math.min(1,received/total),elapsed=Math.max(.25,(Date.now()-started)/1000),speed=received/elapsed,eta=speed>1024?Math.max(0,(total-received)/speed):null;
+    sendUpdateProgress(sender,{phase:'download',percent:Math.max(6,Math.min(88,Math.round(6+raw*82))),message:'Scarico aggiornamento',downloaded:received,total,speed,etaSeconds:eta});
+  }});
+  sendUpdateProgress(sender,{phase:'verify',percent:92,message:'Integrità SHA-256 verificata',downloaded:verified.size,total:latest.size});
+  sendUpdateProgress(sender,{phase:'save',percent:96,message:'Pacchetto verificato · preparo installazione…',downloaded:verified.size,total:verified.size});
+  log('UPDATE_VERIFIED',latest.version,verified.sha256,verified.size);
   return {available:true,current,latest:latest.version,updater};
 }
 function launchVerifiedUpdater(updater){
@@ -825,15 +801,18 @@ ipcMain.handle('docfix:update:check',async()=>{
   return cloneSafeUpdateResult({ok:false,error:String(error?.message||error)});
  }
 });
+let updateInstallActive=false;
 ipcMain.handle('docfix:update:install',async(event)=>{
- let stage='download';
+ if(updateInstallActive)return cloneSafeUpdateResult({ok:false,error:'Aggiornamento già in corso'});
+ updateInstallActive=true;
+ let stage='download',launched=false;
  try{
   const r=await downloadVerifiedUpdate(event.sender);
   if(!r.available)return cloneSafeUpdateResult({ok:true,...r});
   sendUpdateProgress(event.sender,{phase:'install',percent:98,message:'Applico aggiornamento…'});
   writeUpdateReceipt(r.latest);
   stage='launch';
-  try{await launchVerifiedUpdater(r.updater)}catch(error){clearUpdateReceipt();throw error;}
+  try{await launchVerifiedUpdater(r.updater);launched=true;}catch(error){clearUpdateReceipt();throw error;}
   sendUpdateProgress(event.sender,{phase:'restart',percent:99,
    message:'Installer avviato · versione da verificare al prossimo avvio'});
   // Never send file handles, processes, Buffers or platform objects to UI.
@@ -844,7 +823,7 @@ ipcMain.handle('docfix:update:install',async(event)=>{
   sendUpdateProgress(event.sender,{phase:'error',percent:0,message});
   log('UPDATE_INSTALL_FAIL',stage,error);
   return cloneSafeUpdateResult({ok:false,error:message});
- }
+ }finally{if(!launched)updateInstallActive=false;}
 });
 
 function fatalStartup(err){
