@@ -1,0 +1,6 @@
+# DocFix 1.9.72 — checkpoint 2026-12-02
+- Base: 9c310a64892a740ef912fd01cc88845394ced809, ramo docfix-172-recovery-20261202. Ultima release verificata dall'endpoint latest: v1.9.71. Nessuna pubblicazione effettuata in questo ciclo.
+- Corretto il rilascio dei canvas temporanei anche quando la verifica qualità fallisce, preservando originale e anteprima precedente; validazione array sparsi; qualità pagina intera coerente con editor.
+- Test locale Node 22.16.0 (Linux), sorgente Git blob atteso 3fffcd119d0a400591ef9924e41fdcd849e537c0, test 005d7b3154c4b5744b9289ee743644aa5710ab02: node --check entrambi PASS; 1.000 / 10.000 / 100.000 / 1.000.000 iterazioni PASS (26 / 66 / 333 / 3002 ms; RSS 30 / 32 / 33 / 36 MiB). Oggetti canvas simulati, non benchmark fotografico né collaudo Windows.
+- Conservare 1.9.71 e 1.9.70; nessuna cancellazione in questo ciclo. Il ramo 1.9.72 recupera solo foto singole; correzioni PDF, foto multiple e ordine pagine non completi.
+- Priorità: collaudo Windows, recupero integrale pratiche e aggiornamento/rollback; ripetere campione documenti reali, precisione dei bordi, OCR, ombre e riflessi; misurare memoria dell'app reale. Non dichiarare stabile prima delle verifiche.

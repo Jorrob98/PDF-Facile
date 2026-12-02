@@ -4,7 +4,7 @@
  const angles=[0,90,180,270];
  const fullQuad=()=>[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
  function validQuad(q){
-  if(!Array.isArray(q)||q.length!==4||!q.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1))return false;
+  if(!Array.isArray(q)||q.length!==4||!Array.from(q).every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1))return false;
   const crosses=q.map((p,i)=>{const a=q[(i+1)%4],b=q[(i+2)%4];return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x);});
   const area=Math.abs(q.reduce((s,p,i)=>s+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
   return area>=.002&&crosses.every(n=>n>1e-7);
@@ -28,19 +28,23 @@
  function restore(item,entries,edit,helpers){
   const d=validate(edit);if(!d||!eligible(item,entries))return false;
   const e=entries[0];if(e.original.width!==d.width||e.original.height!==d.height)return false;
-  const source=helpers.rotate(e.original,d.rotation),quad=d.mode==='crop'?d.quad:fullQuad();
-  let result;
+  const previous=e.processed,original=e.original,quad=d.mode==='crop'?d.quad:fullQuad();
+  let source,result,applied=false;
   try{
+   source=helpers.rotate(original,d.rotation);
    if(d.mode==='crop'){
     const rotated=helpers.rotatedQuad(quad,d.rotation);if(!helpers.validQuad(rotated))return false;
     result=helpers.crop(source,rotated);
    }else result=source;
    if(!result?.width||!result?.height)return false;
-   const q=helpers.quality(result,quad),previous=e.processed;
+   const q=helpers.quality(result,d.mode==='crop'?quad:null);
    Object.assign(e,{processed:result,sourceQuad:quad,rotation:d.rotation,vectorCrop:null,cropped:false,cropVerified:false,geometryReview:true,orientationReview:false,manualPending:true,visualProvisional:true,review:true,qualityReview:!!q.review,qualityIssues:q.issues||[],qualityMetrics:q.metrics,how:'Correzione manuale recuperata · conferma il perimetro prima del PDF'});
-   if(previous&&previous!==e.original&&previous!==result)previous.width=previous.height=1;
+   applied=true;
+   if(previous&&previous!==original&&previous!==result)previous.width=previous.height=1;
    return true;
-  }finally{if(source!==e.original&&source!==result)source.width=source.height=1;}
+  }finally{
+   for(const c of new Set([source,result]))if(c&&c!==original&&c!==previous&&(!applied||c!==result))c.width=c.height=1;
+  }
  }
  return Object.freeze({validate,validQuad,eligible,capture,restore});
 });
