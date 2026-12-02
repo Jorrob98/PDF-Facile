@@ -409,6 +409,23 @@ async function analyzeEntry(entry,force=false){
  const current=()=>host()?.indexOf?.(entry)>=0&&(entry.ocrRevision||0)===revision;
  let local=null;
  try{
+  // V3 orientation evidence operates on the current proposed card only.
+  // Never clear geometry/quality gates or overwrite a manual edit.
+  if(window.DocFixOcrOrientation?.eligible?.(entry)){
+   const original=entry.processed;
+   try{
+    const decision=await window.DocFixOcrOrientation.probe(original,async(c,psm)=>recognizeOne(await worker(),c,psm),()=>current()&&entry.processed===original&&!entry.userOrientationConfirmed);
+    if(current()&&entry.processed===original&&!entry.userOrientationConfirmed){
+     const applied=decision&&host()?.applySemanticOrientation?.(entry,original,decision.angle);
+     if(!applied){entry.ocrOrientationState='review';entry.orientationReview=true;entry.review=true;}
+    }
+   }catch(error){
+    if(current()&&entry.processed===original&&!entry.userOrientationConfirmed){
+     entry.ocrOrientationState='review';entry.orientationReview=true;entry.review=true;
+    }
+   }
+   if(!current())return;
+  }
   local=await localMultiPass(entry.processed);
   const permit=await probePermit(entry,local,current);
   // 1.9.67 is offline-only for document processing: retained cloud keys
@@ -613,7 +630,7 @@ async function refreshHeader(){
 }
 
 document.addEventListener('docfix:entries-added',e=>{for(const entry of e.detail?.entries||[])enqueue(entry,false)});
-document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry;if(entry){entry.ocrResult=null;enqueue(entry,true)}});
+document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry;if(entry){entry.userOrientationConfirmed=true;entry.ocrOrientationState='manual';entry.ocrResult=null;enqueue(entry,true)}});
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
