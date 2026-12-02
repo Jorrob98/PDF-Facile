@@ -301,6 +301,19 @@ jobs:
           $setup='dist/DocFix_Setup_1.9.72.exe'
           $hash=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $PWD 'dist/DocFix_Setup_1.9.72.sha256'),("$hash  DocFix_Setup_1.9.72.exe"+[Environment]::NewLine),[Text.Encoding]::ASCII)
+      - name: Record actual Windows signature status and hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $files=@('dist/DocFix_Setup_1.9.72.exe','DocFix_Aggiornamento_1.9.exe','DocFix_Ripristina_Precedente.exe','dist/win-unpacked/DocFix.exe')
+          $results=@(foreach($f in $files){
+            $signature=Get-AuthenticodeSignature -FilePath $f
+            [PSCustomObject]@{file=$f;sha256=(Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant();signature=$signature.Status.ToString();signer=if($signature.SignerCertificate){$signature.SignerCertificate.Subject}else{$null}}
+          })
+          $results | ConvertTo-Json -Depth 4 | Set-Content 'windows-signature-evidence.json' -Encoding utf8
+          Get-Content 'windows-signature-evidence.json'
+          # Do not pretend a checksum is a publisher signature.
+          if($results | Where-Object {$_.signature -ne 'Valid'}){Write-Warning 'At least one executable does not have a verified Authenticode signature; candidate only.'}
       - name: Upload tested Windows candidate without publishing
         uses: actions/upload-artifact@v4
         with:
@@ -312,6 +325,7 @@ jobs:
             docfix-build/DocFix_Aggiornamento_1.9.sha256
             docfix-build/DocFix_Ripristina_Precedente.exe
             docfix-build/DocFix_Ripristina_Precedente.sha256
+            docfix-build/windows-signature-evidence.json
           if-no-files-found: error
           retention-days: 7
       - name: Preserve diagnostics (even on failure)
