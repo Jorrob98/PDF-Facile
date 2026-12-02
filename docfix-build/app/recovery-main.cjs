@@ -11,7 +11,11 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
  let key=null;
  async function atomic(file,data){
   const temp=file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
-  try{await fs.writeFile(temp,data,{flag:'wx',mode:0o600});await fs.rename(temp,file);}
+  try{
+   const handle=await fs.open(temp,'wx',0o600);
+   try{await handle.writeFile(data);await handle.sync();}finally{await handle.close();}
+   await fs.rename(temp,file);
+  }
   finally{await fs.rm(temp,{force:true}).catch(()=>{});}
  }
  async function getKey(create=false){
@@ -53,7 +57,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(!available())return {available:false,items:[]};
   let raw;
   try{raw=await fs.readFile(manifestFile);}
-  catch(e){if(e.code==='ENOENT'){await clear();return {available:true,items:[]};}throw e;}
+  catch(e){if(e.code==='ENOENT'){return {available:true,items:[]};}throw e;}
   if(raw.length>65536)throw Error('Indice ripristino troppo grande');
   const k=await getKey(),draft=JSON.parse(decrypt(raw,k).toString('utf8'));
   if(!Number.isFinite(draft.time)||draft.time>now()+60000||now()-draft.time>TTL){
@@ -77,10 +81,24 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   const out=validList(items);
   if(!out.length){await clear();return;}
   const k=await getKey(true);
-  for(const x of out){const s=await fs.stat(path.join(objects,x.hash+'.bin'));if(s.size!==x.size+28)throw Error('Originale di ripristino mancante');}
+  // Authenticate every referenced object before replacing the previous index.
+  // Size alone accepts same-length corruption. Read one object at a time.
+  const checked=new Map();
+  for(const x of out){
+   if(checked.has(x.hash)){if(checked.get(x.hash)!==x.size)throw Error('Dimensione originale incoerente');continue;}
+   const file=path.join(objects,x.hash+'.bin'),s=await fs.stat(file);
+   if(s.size!==x.size+28)throw Error('Originale di ripristino mancante');
+   let data;
+   try{data=decrypt(await fs.readFile(file),k);if(data.length!==x.size||hash(data)!==x.hash)throw Error('Hash non valido');}
+   catch{throw Error('Integrità originale di ripristino non valida');}
+   finally{if(data)data.fill(0);}
+   checked.set(x.hash,x.size);
+  }
   await atomic(manifestFile,encrypt(Buffer.from(JSON.stringify({time:now(),items:out})),k));
   const live=new Set(out.map(x=>x.hash+'.bin'));
-  for(const name of await fs.readdir(objects))if(!live.has(name))await fs.rm(path.join(objects,name),{force:true});
+  // The new manifest is already committed. A failed cleanup must not
+  // report a failed checkpoint or delete any live object.
+  for(const name of await fs.readdir(objects).catch(()=>[]))if(!live.has(name))await fs.rm(path.join(objects,name),{force:true}).catch(()=>{});
  }
  async function read(id){
   if(!validHash(id))throw Error('Riferimento ripristino non valido');
