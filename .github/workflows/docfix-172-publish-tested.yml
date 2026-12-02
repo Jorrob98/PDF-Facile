@@ -1,8 +1,6 @@
 name: DocFix 1.9.72 - publish exact tested candidate
 on:
-  push:
-    branches: [docfix-172-recovery-20261202]
-    paths: ['.github/workflows/docfix-172-publish-tested.yml']
+  workflow_call:
 concurrency:
   group: docfix-172-publish
   cancel-in-progress: false

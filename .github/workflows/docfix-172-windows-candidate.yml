@@ -13,7 +13,14 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  publish-exact-tested:
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-docfix-172]') }}
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/docfix-172-publish-tested.yml
   windows-candidate:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[publish-docfix-172]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
