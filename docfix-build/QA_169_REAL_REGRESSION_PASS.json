@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-02",
+  "version": "1.9.69",
+  "base": "v1.9.68",
+  "inputs": 96,
+  "validPdf": 95,
+  "corruptRejected": 1,
+  "proposedPages": 130,
+  "correctedRotations": 5,
+  "newWrongRotations": 0,
+  "countRegressions": 0,
+  "safetyRegressions": 0,
+  "targetCiePassed": true,
+  "realOCR": "Native local Tesseract English with bundled traineddata, not packaged WASM; Windows packaged OCR test required",
+  "geometry": "Actual import source, OpenCV and ONNX WASM; conservative original fallback for manualPending. Changed previews visually checked, not all crops certified",
+  "files": {
+    "docfix-build/app/index.html": "0e4405072b9ddd6ba67085a56eab755d5bccbb87",
+    "docfix-build/app/docfix-card-finish.js": "99cfa0c8eb70f8d19e06da799caebf42477860dd",
+    "docfix-build/main.js": "2c55f531ce61a69927bcea84f84bd75be13c12eb"
+  }
+}
