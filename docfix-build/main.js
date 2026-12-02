@@ -250,6 +250,12 @@ async function runSelfTest(){
         const cvNear=await window.DocFixOpenCV.detect(cvFixture('#234b79',2,{nearFrame:true}));
         out.opencvNearFrameSafe=cvNear.length===0;
         {
+         const rect=(x,y,w,h)=>({quad:[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]});
+         const a=rect(.05,.1,.4,.25),b=rect(.55,.1,.4,.25),c=rect(.05,.5,.4,.25),d=rect(.3,.1,.4,.25),edge=rect(0,.1,.4,.25);
+         const match=(a,b)=>window.DocFixVisionSupervisor.matchGroups(a,b,1000,1000);
+         out.visionGroupV2=!!match([a,b],[b,a])&&!!match([a,b,c],[c,a,b])&&!match([a,b],[a])&&!match([a,b],[a,a])&&!match([a,d],[a,d])&&!match([edge,b],[edge,b])&&!match([a,b],[a,c]);
+        }
+        {
          const q=(x,y,w,h)=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
          const a=q(.15,.25,.65,.36),b=q(.151,.25,.65,.36);
          const evidence=quad=>({verified:true,quad,support:{sidesOk:4,coverage:[.91,.92,.89,.92],strength:65}});
