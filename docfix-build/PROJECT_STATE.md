@@ -4,3 +4,8 @@
 - Test locale Node 22.16.0 (Linux), sorgente Git blob atteso 3fffcd119d0a400591ef9924e41fdcd849e537c0, test 005d7b3154c4b5744b9289ee743644aa5710ab02: node --check entrambi PASS; 1.000 / 10.000 / 100.000 / 1.000.000 iterazioni PASS (26 / 66 / 333 / 3002 ms; RSS 30 / 32 / 33 / 36 MiB). Oggetti canvas simulati, non benchmark fotografico né collaudo Windows.
 - Conservare 1.9.71 e 1.9.70; nessuna cancellazione in questo ciclo. Il ramo 1.9.72 recupera solo foto singole; correzioni PDF, foto multiple e ordine pagine non completi.
 - Priorità: collaudo Windows, recupero integrale pratiche e aggiornamento/rollback; ripetere campione documenti reali, precisione dei bordi, OCR, ombre e riflessi; misurare memoria dell'app reale. Non dichiarare stabile prima delle verifiche.
+
+## Continuation checkpoint
+- Base f92de0634aad4f0b2a62b2b65f374bffb7e9f9cf; recovery vault now bounds reads by open descriptor length, rejects malformed/sparse manifest entries, protects encrypted draft if key is missing or clock moves backward, and wipes decrypted temporary buffers. Existing 24h expiry unchanged.
+- Executed Node 22.16.0 Linux tests: syntax PASS; qa-vault-boundaries-172.cjs 1,000 cycles (1,910 ms, 36 MiB RSS); qa-recovery-failure-172.cjs 10,000 synthetic cycles (63 ms, 35 MiB RSS). Oversized 256 MiB fixtures, missing key, clock rollback and sparse manifest verified. Native Windows and real image corpus not tested here. Expected Git blob hashes: recovery-main ca0f3c7da784383cc196f081cf2219281f3e4140; test 54697c786f9e0f7462f2e681728b7b6cb831d977.
+- Candidate Windows workflow: build, offline OCR/runtime self-test, install, exact update from v1.9.71, restart, rollback, artifact checks. No stable publication; verify actual workflow run and artifact before reporting success.

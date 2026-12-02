@@ -10,6 +10,18 @@ const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function createVault(dir,{available,seal,unseal,now=Date.now}){
  const keyFile=path.join(dir,'key.bin'),manifestFile=path.join(dir,'draft.bin'),objects=path.join(dir,'objects');
  let key=null;
+ // Check the open descriptor and cap the allocation even if a damaged file grows.
+ async function boundedRead(file,max,exact){
+  const h=await fs.open(file,'r');
+  try{
+   const st=await h.stat();
+   if(!st.isFile()||st.size>max||(exact!==undefined&&st.size!==exact))throw Error('Dimensione copia di ripristino non valida');
+   const b=Buffer.alloc(st.size);let offset=0;
+   while(offset<b.length){const {bytesRead}=await h.read(b,offset,b.length-offset,offset);if(!bytesRead)throw Error('Copia di ripristino incompleta');offset+=bytesRead;}
+   const tail=Buffer.alloc(1);if((await h.read(tail,0,1,offset)).bytesRead)throw Error('Copia di ripristino modificata durante la lettura');
+   return b;
+  }finally{await h.close();}
+ }
  async function atomic(file,data){
   const temp=file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
   try{
@@ -23,10 +35,14 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(!available())throw Error('Ripristino cifrato non disponibile su questo dispositivo');
   if(key)return key;
   try{
-   const sealed=await fs.readFile(keyFile);key=Buffer.from(unseal(sealed),'hex');
-   if(key.length!==32){key=null;throw Error('Chiave di ripristino non valida');}
+   const sealed=await boundedRead(keyFile,65536),decoded=unseal(sealed);
+   if(!validHash(decoded))throw Error('Chiave di ripristino non valida');
+   key=Buffer.from(decoded,'hex');
    return key;
   }catch(e){if(e.code!=='ENOENT'||!create)throw e;}
+  // Do not create a replacement key over an existing encrypted manifest.
+  try{await fs.stat(manifestFile);throw Error('Chiave mancante: copia di ripristino conservata');}
+  catch(e){if(e.code!=='ENOENT')throw e;}
   await fs.mkdir(objects,{recursive:true});
   const fresh=crypto.randomBytes(32);
   await atomic(keyFile,seal(fresh.toString('hex')));key=fresh;return key;
@@ -42,7 +58,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
  }
  function validList(items){
   if(!Array.isArray(items)||items.length>MAX_FILES)throw Error('Elenco ripristino non valido');
-  const out=items.map(x=>{
+  const out=Array.from(items,x=>{
    if(!x||!validHash(x.hash)||typeof x.name!=='string'||!x.name||x.name.length>240||
       /[\/\\\x00-\x1f]/.test(x.name)||!Number.isSafeInteger(x.size)||x.size<1||x.size>MAX_FILE)
     throw Error('File di ripristino non valido');
@@ -53,15 +69,15 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(out.reduce((n,x)=>n+x.size,0)>MAX_TOTAL)throw Error('Copia di ripristino troppo grande');
   return out;
  }
- async function clear(){key=null;await fs.rm(dir,{recursive:true,force:true});}
+ async function clear(){if(key)key.fill(0);key=null;await fs.rm(dir,{recursive:true,force:true});}
  async function list(){
   if(!available())return {available:false,items:[]};
   let raw;
-  try{raw=await fs.readFile(manifestFile);}
+  try{raw=await boundedRead(manifestFile,65536);}
   catch(e){if(e.code==='ENOENT'){return {available:true,items:[]};}throw e;}
-  if(raw.length>65536)throw Error('Indice ripristino troppo grande');
   const k=await getKey(),draft=JSON.parse(decrypt(raw,k).toString('utf8'));
-  if(!Number.isFinite(draft.time)||draft.time>now()+60000||now()-draft.time>TTL){
+  if(!Number.isFinite(draft?.time)||draft.time>now()+60000)throw Error('Data copia di ripristino non valida: copia conservata');
+  if(now()-draft.time>TTL){
    await clear();return {available:true,items:[]};
   }
   return {available:true,time:draft.time,items:validList(draft.items)};
@@ -74,7 +90,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   await fs.mkdir(objects,{recursive:true});
   // Rewrite only if missing or invalid; never trust a truncated object.
   let existing=false;
-  try{const x=await fs.readFile(file);existing=x.length===b.length+28&&hash(decrypt(x,k))===id;}catch{}
+  try{const x=await boundedRead(file,b.length+28,b.length+28);const plain=decrypt(x,k);try{existing=hash(plain)===id;}finally{plain.fill(0);}}catch{}
   if(!existing)await atomic(file,encrypt(b,k));
   return id;
  }
@@ -90,7 +106,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
    const file=path.join(objects,x.hash+'.bin'),s=await fs.stat(file);
    if(s.size!==x.size+28)throw Error('Originale di ripristino mancante');
    let data;
-   try{data=decrypt(await fs.readFile(file),k);if(data.length!==x.size||hash(data)!==x.hash)throw Error('Hash non valido');}
+   try{data=decrypt(await boundedRead(file,x.size+28,x.size+28),k);if(data.length!==x.size||hash(data)!==x.hash)throw Error('Hash non valido');}
    catch{throw Error('Integrità originale di ripristino non valida');}
    finally{if(data)data.fill(0);}
    checked.set(x.hash,x.size);
@@ -107,9 +123,11 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(!item)throw Error('File non presente nella pratica salvata');
   const file=path.join(objects,id+'.bin'),s=await fs.stat(file);
   if(s.size!==item.size+28)throw Error('Originale di ripristino incompleto');
-  const data=decrypt(await fs.readFile(file),await getKey());
-  if(data.length!==item.size||hash(data)!==id)throw Error('Verifica integrità originale fallita');
-  return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
+  const data=decrypt(await boundedRead(file,item.size+28,item.size+28),await getKey());
+  try{
+   if(data.length!==item.size||hash(data)!==id)throw Error('Verifica integrità originale fallita');
+   return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
+  }finally{data.fill(0);}
  }
  return {list,store,commit,read,clear};
 }
