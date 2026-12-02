@@ -136,7 +136,7 @@
    try{
      const r=await window.DocFixUpdater.check();
      if(!r?.ok)throw Error(r?.error||'Controllo aggiornamenti non riuscito');
-     if(!r.available){button.disabled=false;await refreshUpdateButton(button);return}
+     if(!r.available){button.textContent='✓ Nessun aggiornamento';button.classList.remove('available');return}
      if(document.body.classList.contains('has-document')){toast('È stata aperta una pratica. Completa il lavoro prima di aggiornare.');return;}
      openUpdateProgress(r.latest);
      const view=progressView(r.latest);
@@ -149,7 +149,7 @@
        if(!install?.ok)throw Error(install?.error||'Installazione aggiornamento non riuscita');
        if(!install.available){
          document.querySelector('.docfix-update-modal')?.remove();
-         button.disabled=false;await refreshUpdateButton(button);return;
+         button.hidden=false;button.textContent='✓ Nessun aggiornamento';button.classList.remove('available');return;
        }
        launching=install.launching===true;
        view?.update({percent:99,message:'Installer avviato · verifico la nuova versione al prossimo avvio',etaSeconds:null});
