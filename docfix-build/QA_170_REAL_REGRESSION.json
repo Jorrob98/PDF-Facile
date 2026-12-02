@@ -1,0 +1,33 @@
+{
+  "version": "1.9.70",
+  "date": "2026-12-02",
+  "base": "v1.9.69",
+  "inputs": 96,
+  "validPdf": 95,
+  "corruptRejected": 1,
+  "proposedPages": 130,
+  "eligibleRegions": 77,
+  "confirmedOrientations": 14,
+  "originalCorrectiveRotations": 0,
+  "newWrongRotations": 0,
+  "countRegressions": 0,
+  "safetyRegressions": 0,
+  "independentScreenshots": 31,
+  "screenshotFalseRotations": 0,
+  "deliberatelyInvertedRealCrops": 4,
+  "invertedRestored": 4,
+  "extraOcrCalls": 438,
+  "localMeanAdditionalSeconds": 5.34095,
+  "scope": "Actual geometry/import code, OpenCV WASM and ONNX model, native Tesseract bridge with bundled traineddata and TSV word confidences; OSD abstains in both sides. New probe called on same baseline processed canvases; conservative PDF output independently rendered. Not integrated real WASM import or full-resolution visual crop certification.",
+  "workerRefactor": "One bilingual worker per import batch; same recognition rules. Actual fake-worker lifecycle regression passed; new native Windows reuse, two-probe <=12 seconds, update/restart/rollback gates required. Full private image test predates worker refactor.",
+  "testedFiles": {
+    "docfix-build/app/index.html": "d4429282390125ce4c2eb0447e4b651310df2ed7",
+    "docfix-build/app/docfix-landscape-orientation.js": "814899af5d4b603e450ae59262976e3839bc606e"
+  },
+  "files": {
+    "docfix-build/app/index.html": "14323ed01cc076a3fd1577cf018bf5d66cb4dde4",
+    "docfix-build/app/docfix-landscape-orientation.js": "814899af5d4b603e450ae59262976e3839bc606e",
+    "docfix-build/main.js": "1d2abab9ab1c6fd8432176e402898aaa20dba476"
+  },
+  "targetAutonomy90Achieved": false
+}
