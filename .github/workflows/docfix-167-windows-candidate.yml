@@ -1,4 +1,4 @@
-name: DocFix 1.9.67 - Windows candidate only (NO PUBLISH)
+name: DocFix 1.9.68 - Windows candidate only (NO PUBLISH)
 on:
   push:
     branches: [docfix-completamento-operativo-20261130]
@@ -18,6 +18,7 @@ jobs:
     env:
       ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
     steps:
       - uses: actions/checkout@v4
       - name: Keep source line endings identical to Linux QA
@@ -38,7 +39,7 @@ jobs:
       - name: Export only public app code and bundled engines for private offline QA
         uses: actions/upload-artifact@v4
         with:
-          name: docfix-167-offline-app-for-local-qa
+          name: docfix-168-offline-app-for-local-qa
           path: docfix-build/app/
           retention-days: 1
           if-no-files-found: error
@@ -51,7 +52,7 @@ jobs:
       - name: Stamp candidate only, create icon
         shell: pwsh
         run: |
-          node -e "const fs=require('fs');const path=require('path');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.67';p.build.win.artifactName='DocFix_Setup_1.9.67.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));function patch(f){const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replaceAll('1.9.34','1.9.67'));}patch('main.js');patch('preload.js');function walk(d){for(const x of fs.readdirSync(d,{withFileTypes:true})){if(x.name==='vendor')continue;const f=path.join(d,x.name);if(x.isDirectory())walk(f);else if(/\.(html|js|json)$/.test(f))patch(f);}}walk('app');"
+          node -e "const fs=require('fs');const path=require('path');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.68';p.build.win.artifactName='DocFix_Setup_1.9.68.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));function patch(f){const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replaceAll('1.9.34','1.9.68'));}patch('main.js');patch('preload.js');function walk(d){for(const x of fs.readdirSync(d,{withFileTypes:true})){if(x.name==='vendor')continue;const f=path.join(d,x.name);if(x.isDirectory())walk(f);else if(/\.(html|js|json)$/.test(f))patch(f);}}walk('app');"
           if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
           [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
       - name: Build Windows installer, never publish
@@ -79,9 +80,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.67.exe'
+          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.68.exe'
           if(!(Test-Path $installer)){throw 'Installer missing'}
-          $dir=Join-Path $env:RUNNER_TEMP 'DocFix167-qa-install'
+          $dir=Join-Path $env:RUNNER_TEMP 'DocFix168-qa-install'
           $proc=Start-Process -FilePath $installer -ArgumentList "/S /D=$dir" -PassThru
           if(!$proc.WaitForExit(180000)){Stop-Process -Id $proc.Id -Force;throw 'Installer timed out'}
           $proc.Refresh()
@@ -98,7 +99,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $candidate=Join-Path $PWD 'dist/win-unpacked'
-          $payload=Join-Path $PWD 'DocFix-1.9.67-app.asar'
+          $payload=Join-Path $PWD 'DocFix-1.9.68-app.asar'
           Copy-Item (Join-Path $candidate 'resources/app.asar') $payload
           $fixture=Join-Path $env:LOCALAPPDATA 'Programs/docfix-desktop'
           if(Test-Path $fixture){throw 'Isolated updater fixture path already exists'}
@@ -111,9 +112,25 @@ jobs:
           # Reuse the production incremental NSIS script from the previous release.
           # The old app is a synthetic version-stamped fixture, not the historical release.
           $env:DOCFIX_QA_SIZE=(Get-Item $payload).Length.ToString()
-          node -e "const fs=require('fs');const s=fs.readFileSync('../.github/workflows/docfix-release-166-stress.yml','utf8').replace(/\r\n/g,'\n');const start=s.indexOf('cat > update.nsi <<');const end=s.indexOf('\n          NSI',start);if(start<0||end<0)throw Error('Production NSIS template missing');const nsi=s.slice(s.indexOf('\n',start)+1,end).replace(/^ {10}/gm,'').replaceAll('1.9.66','1.9.67').replaceAll('__SIZE__',process.env.DOCFIX_QA_SIZE).replaceAll('__UPDATER_EXE__','qa-update-167.exe');fs.writeFileSync('qa-update.nsi',nsi);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('../.github/workflows/docfix-release-166-stress.yml','utf8').replace(/\r\n/g,'\n');const start=s.indexOf('cat > update.nsi <<');const end=s.indexOf('\n          NSI',start);if(start<0||end<0)throw Error('Production NSIS template missing');const nsi=s.slice(s.indexOf('\n',start)+1,end).replace(/^ {10}/gm,'').replaceAll('1.9.66','1.9.68').replaceAll('__SIZE__',process.env.DOCFIX_QA_SIZE).replaceAll('__UPDATER_EXE__','qa-update-168.exe');fs.writeFileSync('qa-update.nsi',nsi);"
           if($LASTEXITCODE -ne 0){throw 'Updater template preparation failed'}
-          $nsis=Get-ChildItem (Join-Path $env:LOCALAPPDATA 'electron-builder/Cache/nsis') -Recurse -Filter makensis.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          $roots=@($env:ELECTRON_BUILDER_CACHE,(Join-Path $env:LOCALAPPDATA 'electron-builder/Cache'),(Join-Path $env:USERPROFILE 'AppData/Local/electron-builder/Cache'),(Join-Path $env:RUNNER_TEMP 'electron-builder-cache')) | Where-Object {$_ -and (Test-Path $_)} | Select-Object -Unique
+          $nsis=$null
+          foreach($root in $roots){$nsis=Get-ChildItem $root -Recurse -Filter makensis.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1; if($nsis){break}}
+          if(!$nsis){
+            $installed=Get-Command makensis.exe -ErrorAction SilentlyContinue
+            if($installed){$nsis=Get-Item $installed.Source}
+          }
+          if(!$nsis){
+            $standard=Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
+          if(!$nsis){
+            choco install nsis --yes --no-progress
+            if($LASTEXITCODE -ne 0){throw 'NSIS installation failed'}
+            $standard=Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
           if(!$nsis){throw 'NSIS compiler not available in electron-builder cache'}
           & $nsis.FullName '/V2' 'qa-update.nsi'
           if($LASTEXITCODE -ne 0 -or !(Test-Path 'qa-update-167.exe')){throw 'Incremental updater compilation failed'}
@@ -131,7 +148,7 @@ jobs:
             for($i=0;$i -lt 60;$i++){if((Test-Path $appLog) -and (Select-String -Path $appLog -Pattern 'WINDOW_LOADED' -Quiet)){$opened=$true;break};Start-Sleep -Seconds 1}
             if(!$opened){throw 'Old fixture did not open'}
             New-Item -ItemType Directory -Force (Split-Path $receipt) | Out-Null
-            $state=@{target='1.9.67';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress
+            $state=@{target='1.9.68';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress
             [IO.File]::WriteAllText($receipt,$state)
             $updater=Start-Process -FilePath (Join-Path $PWD 'qa-update-167.exe') -ArgumentList '/S' -PassThru
             if(!$updater.WaitForExit(180000)){Stop-Process -Id $updater.Id -Force;throw 'Updater did not exit'}
