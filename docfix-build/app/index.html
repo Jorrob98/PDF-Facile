@@ -2261,6 +2261,10 @@ async function makeImageEntries(file,index,total=1,meta={}){
  let group=[];
  try{group=await window.DocFixOpenCV?.detectTextureGroups?.(original)||[];}catch(error){console.warn('DocFix: recupero regioni non disponibile',error);}
  if(group.length<=entries.length||group.length>3)return entries;
+ // Refine separate regions only when independent group evidence agrees.
+ // The legacy review-only proposal is retained if V2 abstains.
+ const refined=await window.DocFixVisionSupervisor?.proposeGroup?.(original,group);
+ if(refined?.length===group.length)group=refined;
  const proposals=[];
  try{
   for(let i=0;i<group.length;i++){
@@ -2270,9 +2274,9 @@ async function makeImageEntries(file,index,total=1,meta={}){
    const quality=qualityAudit(processed,c.quad);
    proposals.push({kind:'raster',original,processed,rotation:0,review:true,manualPending:true,cropVerified:false,
     geometryReview:true,orientationReview:true,qualityReview:quality.review,qualityIssues:quality.issues,qualityMetrics:quality.metrics,
-    cropped:false,sourceQuad:c.quad,how:'Recupero da trama e inchiostro · verifica il perimetro originale e il verso',
+    cropped:false,sourceQuad:c.quad,how:(c.agreement?'Visione V2: gruppo concordante':'Recupero da trama e inchiostro')+' · verifica il perimetro originale e il verso',
     source:file.name,title:file.name+' · tessera '+(i+1),sourceIndex:index,loadBatch:meta.batchId??null,
-    batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:i,splitCount:group.length,twoUp:group.length===2,threeUp:group.length===3,textureRecovery:true});
+    batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:i,splitCount:group.length,twoUp:group.length===2,threeUp:group.length===3,textureRecovery:true,visionGroupAgreement:c.agreement===true});
   }
   for(const e of entries)if(e.processed&&e.processed!==original)e.processed.width=e.processed.height=1;
   return proposals;
