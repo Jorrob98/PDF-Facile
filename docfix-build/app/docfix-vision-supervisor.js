@@ -98,5 +98,37 @@
     confidence:Math.min(.75,Number(n.confidence)||.65)};
   }catch(error){return null;}
  }
- window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,version:'vision-v1-offline'});
+ // V2: one-to-one matching of independent group proposals. A model
+ // predicting one quadrilateral is run separately for each bounded ROI;
+ // this is not a trained multi-instance segmentation model.
+ function matchGroups(a,b,w,h){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||a.length<2||a.length>4)return null;
+  if(a.some(x=>!safe(x?.quad))||b.some(x=>!safe(x?.quad)))return null;
+  const disjoint=g=>g.every((x,i)=>g.every((y,j)=>i===j||polygon(x.quad,y.quad).contain<=.025));
+  if(!disjoint(a)||!disjoint(b))return null;
+  const chosen=a.map(x=>b.map((y,i)=>({i,score:polygon(x.quad,y.quad).iou})).sort((u,v)=>v.score-u.score)[0]);
+  if(chosen.some(x=>x.score<.68)||new Set(chosen.map(x=>x.i)).size!==a.length)return null;
+  if(chosen.some((x,i)=>!compatible(a[i].quad,b[x.i].quad,w,h)))return null;
+  return chosen.map((x,i)=>({geometry:a[i],region:b[x.i]}));
+ }
+ async function proposeGroup(source,regions){
+  if(!source?.width||!source?.height||!Array.isArray(regions)||regions.length<2||regions.length>4)return null;
+  try{
+   // OpenCV independently observes outer contours, region engine uses
+   // texture/ink and backdrop. Neither a count vote nor repeated thresholds
+   // alone are sufficient. Require neural + source-pixel support per ROI.
+   const contours=await window.DocFixOpenCV?.detect?.(source)||[];
+   const pairs=matchGroups(contours,regions,source.width,source.height);
+   if(!pairs)return null;
+   const result=[];
+   for(const p of pairs){
+    const refined=await propose(source,p.geometry.quad,{format:'card'});
+    if(!refined?.agreement||!compatible(p.region.quad,refined.quad,source.width,source.height))return null;
+    result.push({...refined,quad:order(refined.quad),needsReview:true,physicallyVerified:false});
+   }
+   if(result.some((x,i)=>result.some((y,j)=>i!==j&&polygon(x.quad,y.quad).contain>.025)))return null;
+   return result.sort((a,b)=>Math.abs(a.quad[0].y-b.quad[0].y)>.12?a.quad[0].y-b.quad[0].y:a.quad[0].x-b.quad[0].x);
+  }catch{return null;}
+ }
+ window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,matchGroups,proposeGroup,version:'vision-v2-offline'});
 })();
