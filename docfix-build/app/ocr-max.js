@@ -209,9 +209,22 @@ function classifyDocument(text,confidence=0){
  const licenceTable=categories.size>=4&&/\b10\b/.test(flat)&&/\b11\b/.test(flat)&&/\b12\b/.test(flat);
  const personFields=/\bCOGNOME\b|\bSURNAME\b/.test(flat)&&/\bNOME\b|\bGIVEN\s+NAMES?\b/.test(flat);
  const cfField=/\bCODICE\s+FISCALE\b|\bFISCAL\s+CODE\b/.test(flat);
- const hits=[cie||italianId,licence||licenceTable,health||ehic].filter(Boolean).length;
+ // 1.9.68: additional document profiles require a title plus independent
+ // structural field evidence, not merely a keyword in a declaration.
+ const titles=up.split(/\r?\n/).slice(0,8).join(' ').replace(/\s+/g,' ');
+ const passport=/\bPASSAPORTO\b|\bPASSPORT\b/.test(titles)&&/\b(?:PASSAPORTO|PASSPORT)\s*(?:N[O°.]|NUMBER|NUMERO)/.test(flat)&&personFields;
+ const du=/\bDOCUMENTO\s+UNICO\s+DI\s+CIRCOLAZIONE\b/.test(titles)&&/\bTARGA\b|\bIMMATRICOLAZIONE\b/.test(flat)&&/\b(?:PROPRIETA|INTESTATARIO|VEICOLO)\b/.test(flat);
+ const libretto=!du&&/\bCARTA\s+DI\s+CIRCOLAZIONE\b/.test(titles)&&/\bTARGA\b|\bIMMATRICOLAZIONE\b/.test(flat)&&/\b(?:TELAIO|VEICOLO|CILINDRATA)\b/.test(flat);
+ const visura=/\bVISURA\s+(?:ORDINARIA|STORICA|CAMERALE)\b/.test(titles)&&/\bREGISTRO\s+(?:DELLE\s+)?IMPRESE\b/.test(flat)&&/\bREA\b|\bPARTITA\s+IVA\b/.test(flat);
+ const coc=/\bCERTIFICATO\s+DI\s+CONFORMITA\b|\bCERTIFICATE\s+OF\s+CONFORMITY\b/.test(titles)&&/\b(?:OMOLOGAZIONE|TYPE\s+APPROVAL)\b/.test(flat)&&/\b(?:TELAIO|VIN|VEHICLE\s+IDENTIFICATION)\b/.test(flat);
+ const hits=[cie||italianId,licence||licenceTable,health||ehic,passport,du,libretto,visura,coc].filter(Boolean).length;
  if(hits!==1)return unknown;
  const make=(type,side,label)=>({type,side,label:label+(side?' · '+side:' · lato da verificare')});
+ if(passport)return make('passport','pagina dati','Passaporto');
+ if(du)return {type:'du',side:null,label:'Documento unico di circolazione'};
+ if(libretto)return {type:'registration',side:null,label:'Carta di circolazione'};
+ if(visura)return {type:'company-register',side:null,label:'Visura camerale'};
+ if(coc)return {type:'coc',side:null,label:'Certificato di conformità'};
  if(cie||italianId){
   // A TD1 Italian MRZ without a CIE title is a possible ID document,
   // not proof of the exact document type.
