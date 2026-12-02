@@ -2259,6 +2259,39 @@ async function readCardFinishText(c,psm){
  const r=await deadline((async()=>{await w.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return w.recognize(c)})(),7000);
  return {text:String(r?.data?.text||''),confidence:Number(r?.data?.confidence)||0};
 }
+// Separate bilingual worker for the new landscape probe: do not change the
+// existing English portrait worker or interfere with the background OCR queue.
+async function withLandscapeReader(use){
+ let worker=null,closed=false;
+ try{
+  if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
+  const url=p=>new URL(p,document.baseURI).href;
+  const startup=window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true}).then(async w=>{if(closed){await w.terminate();throw Error('OCR locale scaduto');}worker=w;return w;});
+  await deadline(startup,12000);
+  return await use(async(c,psm)=>{
+   const r=await deadline((async()=>{await worker.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return worker.recognize(c)})(),7000);
+   return {text:String(r?.data?.text||''),confidence:Number(r?.data?.confidence)||0};
+  });
+ }finally{
+  closed=true;
+  if(worker){try{await deadline(worker.terminate(),2500);}catch{}}
+ }
+}
+async function finishLandscapeEntries(results){
+ const o=window.DocFixLandscapeOrientation;
+ const candidates=results.filter(e=>o?.eligible(e));
+ if(!candidates.length)return;
+ try{
+  await withLandscapeReader(async read=>{
+   for(const e of candidates){
+    const previous=e.processed;
+    const decision=await o.probe(previous,read);
+    if(!decision||!o.apply(e,decision,window.DocFixGroup2.rotateCanvas))continue;
+    if(previous!==e.original&&previous!==e.processed)previous.width=previous.height=1;
+   }
+  });
+ }catch(error){console.warn('DocFix: verifica bilingue del verso non conclusiva');}
+}
 async function makeImageEntries(file,index,total=1,meta={}){
  const results=await makeImageEntriesBase(file,index,total,meta);
  if((meta.documentMode||documentMode())==='page'||cropMode()!=='smart')return results;
@@ -2276,6 +2309,7 @@ async function makeImageEntries(file,index,total=1,meta={}){
    if(previous!==e.original&&previous!==e.processed)previous.width=previous.height=1;
   }catch(error){console.warn('DocFix: verifica del verso non conclusiva');}
  }
+ await finishLandscapeEntries(results);
  return results;
 }
 async function makeImageEntriesBase(file,index,total=1,meta={}){
@@ -2805,7 +2839,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
  return [{kind:'raster',original,...fixed,source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false}];
 }
 window.DocFixDesktopDiagnostics=Object.freeze({
- makeImageEntries,probableMobileScreenshot,probeCardFinish:(c)=>window.DocFixCardFinish.probe(c,readCardFinishText),
+ makeImageEntries,probableMobileScreenshot,probeCardFinish:(c)=>window.DocFixCardFinish.probe(c,readCardFinishText),probeLandscape:(c)=>withLandscapeReader(read=>window.DocFixLandscapeOrientation.probe(c,read)),
  multiCardCandidates,stackedCardCandidatesByGap,stackedCardCandidatesRecovery,chooseMultiCardMode,
  pairedFourCards,regroupTwoFileFourCards,regroupLatestTwoUpSources,planSixCardOrder,regroupSixCards,manualOrderState:()=>manuallyOrdered,
  twoByTwoCandidateMeta,twoByTwoState,threeByTwoState,rebuildSourceAsTwoUp,
@@ -3669,4 +3703,4 @@ dl.onclick=()=>entries.some(e=>e.manualPending===true)?exportOriginalsSafely():e
  
 
 })();
-</script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>
+</script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>
