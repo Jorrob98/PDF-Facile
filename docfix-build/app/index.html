@@ -1168,7 +1168,8 @@ async function osdWorker(){
  if(osdUnavailable)throw Error('Riconoscimento orientamento locale non disponibile');
  if(!tesseractPromise)tesseractPromise=deadline((async()=>{
   if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
-  const worker=await window.Tesseract.createWorker('eng',1,{legacyCore:true,legacyLang:true,workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata/'),gzip:true});
+  const localUrl=p=>new URL(p,document.baseURI).href;
+  const worker=await window.Tesseract.createWorker('eng',1,{legacyCore:true,legacyLang:true,workerPath:localUrl('./vendor/tesseract/worker.min.js'),corePath:localUrl('./vendor/tesseract-core/'),langPath:localUrl('./vendor/tessdata/'),gzip:true});
   if(osdUnavailable){await worker.terminate?.();throw Error('Riconoscimento non disponibile')}
   return worker;
  })(),7000).catch(e=>{osdUnavailable=true;throw e});
