@@ -4,6 +4,7 @@ on:
     branches: [docfix-169-cie-finish-20261202]
     paths:
       - '.github/workflows/docfix-169-verified-release.yml'
+      - 'docfix-build/QA_169_REAL_REGRESSION_PASS.json'
   workflow_dispatch:
 concurrency:
   group: docfix-169-verified-release
@@ -75,7 +76,7 @@ jobs:
           [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
       - name: Build Windows installer, never publish
         run: npm run dist
-      - name: Actual packaged Windows self-test
+      - name: Actual packaged Windows self-test using the import OCR helper
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
