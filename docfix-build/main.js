@@ -257,7 +257,7 @@ async function runSelfTest(){
          const upright=document.createElement('canvas');upright.width=1000;upright.height=620;
          const cg=upright.getContext('2d');cg.fillStyle='#e6eceb';cg.fillRect(0,0,1000,620);cg.fillStyle='#15233d';cg.font='bold 43px Arial';cg.fillText('REPUBBLICA ITALIANA',55,90);cg.fillText('CARTA DI IDENTITA',55,155);cg.font='34px Arial';cg.fillText('COGNOME / SURNAME',55,245);cg.fillText('DATE OF BIRTH',55,310);cg.fillText('NATIONALITY',55,375);cg.fillText('DATE OF EXPIRY',55,440);cg.fillText('FISCAL CODE',55,505);
          const portrait=window.DocFixGroup2.rotateCanvas(upright,90);
-         const decision=await f.probe(portrait,async(c,psm)=>{const w=await osdWorker();const r=await deadline((async()=>{await w.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return w.recognize(c)})(),7000);return {text:r?.data?.text,confidence:r?.data?.confidence};});
+         const decision=await window.DocFixDesktopDiagnostics.probeCardFinish(portrait);
          out.cardFinishNativeOCR=decision?.angle===270&&decision.cie===true;
          portrait.width=portrait.height=upright.width=upright.height=1;
         }
