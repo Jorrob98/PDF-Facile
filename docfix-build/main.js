@@ -8,7 +8,7 @@ const {registerRecovery,createVault}=require('./app/recovery-main.cjs');
 let server=null, mainWindow=null, logFile=null, quitting=false, pendingSecondInstance=false, updateReceiptStatus=null;
 const SELF_TEST=process.argv.includes('--self-test');
 const root=path.join(__dirname,'app');
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.wasm':'application/wasm','.onnx':'application/octet-stream','.gz':'application/gzip','.pdf':'application/pdf'};
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.wasm':'application/wasm','.onnx':'application/octet-stream','.gz':'application/gzip','.pdf':'application/pdf'};
 
 registerRecovery({app,ipcMain,safeStorage,authorize:event=>{
  try{
