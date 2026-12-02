@@ -17,8 +17,8 @@ function release(version,complete=true){
 let currentRelease=release('1.9.58');
 const requests=[];
 const mock=async url=>{requests.push(url);return Buffer.from(JSON.stringify(currentRelease))};
-const factory=new Function('httpsBuffer','app','UPDATE_API',code.slice(a,b)+code.slice(c,d)+';return {getLatestUpdate,checkForUpdates};');
-function make(version){return factory(mock,{getVersion:()=>version},api);}
+const factory=new Function('httpsBuffer','app','UPDATE_API','UPDATE_LIMIT',code.slice(a,b)+code.slice(c,d)+';return {getLatestUpdate,checkForUpdates};');
+function make(version){return factory(mock,{getVersion:()=>version},api,220*1024*1024);}
 (async()=>{
  let check=await make('1.9.55').checkForUpdates();
  assert.equal(check.available,true);
@@ -40,7 +40,8 @@ function make(version){return factory(mock,{getVersion:()=>version},api);}
  assert.ok(!ui.includes('Aggiornamenti stabili')&&!ui.includes("channel==='beta'"));
  assert.ok(ui.includes('DocFixUpdater.install()')&&ui.includes('DocFixUpdater.check()'));
  assert.ok(preload.includes('check:async()=>')&&preload.includes('install:async()=>'));
- assert.ok(code.includes("crypto.createHash('sha256').update(exe)"),'SHA-256 integrity check preserved');
+ const downloader=fs.readFileSync(path.join(__dirname,'app/update-download.cjs'),'utf8');
+ assert.ok(code.includes('await streamVerified({')&&downloader.includes("crypto.createHash('sha256')")&&downloader.includes('actual!==expected.toLowerCase()'),'streamed SHA-256 integrity check preserved');
  assert.ok(code.includes("writeUpdateReceipt(r.latest)"),'post-restart version verification preserved');
  assert.ok(code.includes('downloadVerifiedUpdate(event.sender)'), 'single updater IPC path');
  assert.ok(!code.includes('UPDATE_TEST_API')&&!code.includes('updateChannel='));
