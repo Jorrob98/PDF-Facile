@@ -3050,8 +3050,14 @@ function duplicateSourcePage(index){
  repaint();openCorrection(index+1);
  status('Tessera aggiunta dalla stessa fotografia. Seleziona i 4 angoli e premi Applica.');
 }
+function checkpointManualOrder(){
+ if(!recoveryEnabled)return;
+ const order=window.DocFixRecoveryOrder?.orderSources(sourceFiles,entries);
+ if(!order){note('Ordine manuale valido per il PDF corrente. Le pratiche con più pagine per originale richiedono un nuovo controllo dopo il ripristino.');return;}
+ sourceFiles=order;void checkpointSources();
+}
 function moveEntry(from,to){if(busy||from===to||from<0||to<0||from>=entries.length||to>=entries.length)return;
- const [item]=entries.splice(from,1);entries.splice(to,0,item);manuallyOrdered=true;lastPdfSize=null;repaint();status('Ordine delle pagine aggiornato: il PDF seguirà questo ordine.');}
+ const [item]=entries.splice(from,1);entries.splice(to,0,item);manuallyOrdered=true;lastPdfSize=null;repaint();checkpointManualOrder();status('Ordine delle pagine aggiornato: il PDF seguirà questo ordine.');}
 function discardUnusedSource(id){if(id===activeSource||pending.some(x=>x.id===id)||failedSources.some(x=>x.id===id)||entries.some(e=>e.sourceIndex===id))return;sourceFiles=sourceFiles.filter(s=>s.id!==id)}
 function removeEntry(index){if(busy||index<0||index>=entries.length)return;
  const [entry]=entries.splice(index,1),sourcePosition=sourceFiles.findIndex(s=>s.id===entry.sourceIndex),source=sourceFiles[sourcePosition];
@@ -3081,7 +3087,7 @@ function reverseFileOrder(){
  }).map(x=>x.s);
  for(const e of entries){if(e.twoUp){e.pairGroup=null;e.pairLabel=null;e.title=e.source+' · tessera '+(Number(e.splitSlot||0)+1)}}
  regroupLatestTwoUpSources(true);
- lastPdfSize=null;repaint();status(entries.length===4&&entries.every(e=>e.pairLabel)?'Fronte e retro scambiati. Le 4 tessere sono state riordinate.':'Ordine dei file invertito. Il PDF seguirà questo ordine.');
+ lastPdfSize=null;repaint();void checkpointSources();status(entries.length===4&&entries.every(e=>e.pairLabel)?'Fronte e retro scambiati. Le 4 tessere sono state riordinate.':'Ordine dei file invertito. Il PDF seguirà questo ordine.');
 }
 $('reverse-files').onclick=reverseFileOrder;
 function confirmPermitOrientation(entry,expected,replacement,angle){
@@ -3747,4 +3753,4 @@ dl.onclick=()=>entries.some(e=>e.manualPending===true)?exportOriginalsSafely():e
  
 
 })();
-</script><script src="./recovery-edit.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>
+</script><script src="./recovery-edit.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script></body></html>

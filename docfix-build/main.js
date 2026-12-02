@@ -5,6 +5,7 @@ const {spawn}=require('child_process');
 const {registerOcrHandlers}=require('./ocr-cloud-main');
 const {registerRecovery,createVault}=require('./app/recovery-main.cjs');
 const {readSmall,streamVerified,LIMIT:UPDATE_LIMIT}=require('./app/update-download.cjs');
+const {parseRelease,parseChecksum}=require('./app/update-manifest.cjs');
 
 let server=null, mainWindow=null, logFile=null, quitting=false, pendingSecondInstance=false, updateReceiptStatus=null;
 const SELF_TEST=process.argv.includes('--self-test');
@@ -712,17 +713,7 @@ function httpsBuffer(url,headers={}){return readSmall(url,headers);}
 // and a post-restart version receipt. Preserve the rollback mechanism.
 async function getLatestUpdate(){
   const data=JSON.parse((await httpsBuffer(UPDATE_API)).toString('utf8'));
-  if(!data||data.draft||data.prerelease||!/^v\d+\.\d+\.\d+$/.test(String(data.tag_name||'')))
-    throw new Error('Versione aggiornamento non disponibile');
-  const version=String(data.tag_name).slice(1),short=version.split('.').slice(0,2).join('.');
-  const exeName='DocFix_Aggiornamento_'+short+'.exe';
-  const shaName='DocFix_Aggiornamento_'+short+'.sha256';
-  const exe=(data.assets||[]).find(a=>a.name===exeName);
-  const sha=(data.assets||[]).find(a=>a.name===shaName);
-  if(!exe||!sha||!Number.isSafeInteger(Number(exe.size))||Number(exe.size)<1||Number(exe.size)>UPDATE_LIMIT)throw new Error('File aggiornamento incompleti: installazione annullata');
-  return {version,short,exeName,shaName,exeUrl:exe.browser_download_url,
-    shaUrl:sha.browser_download_url,size:Number(exe.size),
-    notes:String(data.body||'')};
+  return parseRelease(data,UPDATE_LIMIT);
 }
 async function checkForUpdates(){
   const current=app.getVersion(),latest=await getLatestUpdate();
@@ -757,8 +748,7 @@ async function downloadVerifiedUpdate(sender){
   log('UPDATE_DOWNLOAD_START',current,'->',latest.version);
   const started=Date.now();
   const shaRaw=await httpsBuffer(latest.shaUrl,{'Accept':'text/plain'});
-  const expected=(shaRaw.toString('utf8').match(/[a-fA-F0-9]{64}/)||[])[0]?.toLowerCase();
-  if(!expected)throw new Error('Firma SHA-256 aggiornamento mancante');
+  const expected=parseChecksum(shaRaw,latest);
   const dir=path.join(app.getPath('userData'),'updates');
   const updater=path.join(dir,latest.exeName);
   const verified=await streamVerified({url:latest.exeUrl,destination:updater,size:latest.size,expected,onProgress:(received,total)=>{
