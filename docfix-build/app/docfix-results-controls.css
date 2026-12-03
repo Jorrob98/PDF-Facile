@@ -1,0 +1,11 @@
+/* Adjustable preview size; results only, no editor or export geometry changes. */
+body.has-document #workspace .preview-size-control{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#527084;font-weight:750}
+body.has-document #workspace #preview-size{max-width:100%;min-height:36px;border:1px solid #cadde6;border-radius:9px;background:#fff;color:#164864;padding:5px 8px;font:inherit}
+body.has-document #workspace[data-preview-size="compact"] .preview{height:clamp(110px,16vh,155px)!important}
+body.has-document #workspace[data-preview-size="large"] .preview{height:clamp(220px,32vh,340px)!important}
+body.has-document #workspace[data-preview-size="large"] .pages{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.has-document #workspace #progress-wrap{height:auto!important;overflow:visible!important;background:transparent!important;margin:6px 0!important}
+body.has-document #workspace #progress-label{display:block;color:#527084;font-size:12px;font-weight:800;margin-bottom:4px}
+body.has-document #workspace #progress-track{height:7px;overflow:hidden;border-radius:99px;background:#dce9f0}
+@media(min-width:1180px){body.has-document #workspace[data-preview-size="compact"] .pages{grid-template-columns:repeat(5,minmax(0,1fr))!important}}
+@media(max-width:540px){body.has-document #workspace[data-preview-size] .pages{grid-template-columns:1fr!important}}

@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const api=require('./app/docfix-results-controls.js');
+let cb,stored='large',writes=0;const w={dataset:{}},s={value:'',addEventListener:(type,f)=>{assert.equal(type,'change');cb=f;}};
+const d={getElementById:id=>id==='workspace'?w:id==='preview-size'?s:null};
+const storage=()=>({getItem:()=>stored,setItem:(k,v)=>{stored=v;writes++;}});
+assert.equal(api.mount(d,storage),true);assert.equal(w.dataset.previewSize,'large');
+s.value='compact';cb();assert.equal(w.dataset.previewSize,'compact');assert.equal(stored,'compact');assert.equal(writes,1);
+s.value='invalid';cb();assert.equal(stored,'auto');assert.equal(w.dataset.previewSize,'auto');
+assert.equal(api.mount(d,()=>{throw Error('disabled storage');}),true);s.value='large';cb();assert.equal(w.dataset.previewSize,'large');
+assert.equal(api.mount({getElementById:()=>null},storage),false);
+assert.deepEqual([api.percentage(0,0),api.percentage(1,3),api.percentage(4,3),api.percentage(-1,4),api.percentage(NaN,4)],[0,33,100,0,0]);
+const original={width:600,height:400},quad=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
+let e={processed:original,original,rotation:0,manualPending:true,sourceQuad:quad,cropVerified:false,geometryReview:false};
+const before={...e};assert.equal(api.rotateEntry(e,90,()=>{throw Error('failure');}),false);assert.deepEqual(e,before);
+assert.equal(api.rotateEntry(e,90,()=>({width:1,height:1})),false);assert.deepEqual(e,before);
+assert.equal(api.rotateEntry(e,90,()=>({width:400,height:600})),true);assert.equal(e.review,true);assert.equal(e.rotation,90);assert.equal(e.userOrientationConfirmed,true);assert.equal(e.sourceQuad,quad);assert.equal(original.width,600);
+for(let i=0;i<10000;i++){const p=e.processed;assert.equal(api.rotateEntry(e,90,c=>({width:c.height,height:c.width})),true);assert.equal(p.width>1,true);assert.equal(e.manualPending,true);}
+assert.equal(e.rotation,90);assert.equal(e.processed.width,400);
+const html=fs.readFileSync('app/index.html','utf8'),css=fs.readFileSync('app/docfix-results-controls.css','utf8');
+assert.ok(html.includes('src="./docfix-results-controls.js"')&&html.includes('id="preview-size"')&&html.includes('id="progress-track"')&&html.includes('href="./docfix-results-controls.css"'));
+assert.ok(css.includes('data-preview-size="compact"')&&css.includes('data-preview-size="large"')&&!css.includes('.editor-dialog'));
+console.log('PASS: preference fallback, storage persistence, percent bounds, 10000 simulated transactional rotations; no source or crop approval altered');
