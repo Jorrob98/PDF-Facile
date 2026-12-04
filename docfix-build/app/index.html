@@ -924,7 +924,7 @@ const wait=()=>new Promise(r=>setTimeout(r,0));
 const fmt=n=>n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(2)+' MB';
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 function status(s){$('status').textContent=s}
-function progress(i,total){const pct=window.DocFixResultsControls?.percentage(i,total)??Math.max(0,Math.min(100,Math.round(i/Math.max(1,total)*100)));$('progress-wrap').hidden=false;$('progress-bar').style.width=pct+'%';$('progress-track').setAttribute('aria-valuenow',String(pct));$('progress-label').textContent=pct+'% · '+i+'/'+total+' file esaminati';}
+function progress(i,total){const pct=window.DocFixResultsControls?.percentage(i,total)??Math.max(0,Math.min(100,Math.round(i/Math.max(1,total)*100)));$('progress-wrap').hidden=false;$('progress-bar').style.width=pct+'%';$('progress-track').setAttribute('aria-valuenow',String(pct));$('progress-label').textContent=pct+'% · '+i+'/'+total+(exporting?' pagine elaborate':' file esaminati');}
 function note(s){const el=$('warnings');el.hidden=false;const p=document.createElement('div');p.textContent=s;el.appendChild(p)}
 function availablePages(){return entries.filter(e=>e.processed?.width>0&&e.processed?.height>0)}
 function partialSet(){return failedSources.length>0||twoByTwoState().incomplete||threeByTwoState().incomplete}
@@ -960,7 +960,8 @@ function syncActions(){
 const recovery=window.DocFixRecovery;
 let recoveryReady=!recovery,recoveryEnabled=false,recoveryPending=false,recoveryChain=Promise.resolve(),recoveryEpoch=0;
 let savedHashes=new Set();
-const restoredModes=new WeakMap(),restoredHashes=new WeakMap(),restoredEdits=new WeakMap();
+const restoredModes=new WeakMap(),restoredHashes=new WeakMap(),restoredEdits=new WeakMap(),restoredPdfPlans=new WeakMap();
+let restoringPdfPlan=false;
 async function recoveryCall(method,...args){
  const result=await recovery[method](...args);
  if(!result?.ok)throw Error(result?.error||'Ripristino locale non disponibile');
@@ -979,7 +980,7 @@ function checkpointSources(){
    if(!id||!savedHashes.has(id))id=await recoveryCall('store',await item.file.arrayBuffer());
    item.recoveryHash=id;
    manifest.push({hash:id,name:item.file.name,size:item.file.size,type:item.file.type,
-    lastModified:item.file.lastModified,mode:item.documentMode,...(item.recoveryEdit?{edit:item.recoveryEdit}:{})});
+    lastModified:item.file.lastModified,mode:item.documentMode,...(item.recoveryEdit?{edit:item.recoveryEdit}:{}),...(item.pdfPlan?{pdfPlan:item.pdfPlan}:{})});
   }
   if(epoch!==recoveryEpoch)return;
   await recoveryCall('commit',manifest);savedHashes=new Set(manifest.map(x=>x.hash));
@@ -1004,7 +1005,7 @@ async function inspectRecovery(){
   recoveryEnabled=draft?.available===true;
   if(!recoveryEnabled||!draft.items?.length){recoveryReady=true;return;}
   recoveryPending=true;recoveryReady=true;savedHashes=new Set(draft.items.map(x=>x.hash));
-  recoveryChoice('È disponibile una copia locale cifrata di '+draft.items.length+' file originali. Le correzioni salvate delle fotografie singole saranno riproposte con conferma; le modifiche a PDF o foto multiple richiedono un nuovo controllo.',[
+  recoveryChoice('È disponibile una copia locale cifrata di '+draft.items.length+' file originali. Le correzioni salvate delle fotografie singole saranno riproposte con conferma; le correzioni compatibili dei PDF saranno riproposte con conferma; le foto multiple richiedono un nuovo controllo.',[
    ['Ripristina pratica',async()=>{
     recoveryPanel.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{
@@ -1012,9 +1013,9 @@ async function inspectRecovery(){
      for(const item of draft.items){
       const bytes=await recoveryCall('read',item.hash);
       const f=new File([bytes],item.name,{type:item.type,lastModified:item.lastModified});
-      restoredModes.set(f,item.mode);restoredHashes.set(f,item.hash);if(item.edit)restoredEdits.set(f,item.edit);files.push(f);
+      restoredModes.set(f,item.mode);restoredHashes.set(f,item.hash);if(item.edit)restoredEdits.set(f,item.edit);if(item.pdfPlan)restoredPdfPlans.set(f,item.pdfPlan);files.push(f);
      }
-     recoveryPending=false;recoveryPanel.hidden=true;addFiles(files);
+     restoringPdfPlan=draft.items.some(x=>x.pdfPlan);recoveryPending=false;recoveryPanel.hidden=true;addFiles(files);
      note('Originali ripristinati. Le correzioni compatibili saranno riproposte; controlla i ritagli e l’ordine delle pagine.');
     }catch(error){recoveryPanel.querySelectorAll('button').forEach(b=>b.disabled=false);status('Ripristino non riuscito: '+String(error?.message||error));}
    }],
@@ -1061,7 +1062,7 @@ function reset(){
  if(exporting||emergencyExporting){status('Sto completando il PDF: apri una nuova pratica dopo il salvataggio.');return;}
  if(recoveryPending){status('Scegli prima se ripristinare o eliminare la pratica precedente.');return;}
  if(!$('editor').hidden)closeCorrection();
- document.body.classList.remove('has-document');sequence++;document.dispatchEvent(new CustomEvent('docfix:reset'));entries=[];sourceFiles=[];pending=[];failedSources=[];activeSource=null;sourceBytes=0;busy=false;processing=false;exporting=false;completedInBatch=0;totalInBatch=0;nextSourceId=1;nextLoadBatch=1;dragSource=-1;lastRemoved=null;lastPdfSize=null;manuallyOrdered=false;
+ document.body.classList.remove('has-document');sequence++;document.dispatchEvent(new CustomEvent('docfix:reset'));entries=[];sourceFiles=[];pending=[];failedSources=[];activeSource=null;sourceBytes=0;busy=false;processing=false;exporting=false;completedInBatch=0;totalInBatch=0;nextSourceId=1;nextLoadBatch=1;dragSource=-1;lastRemoved=null;lastPdfSize=null;manuallyOrdered=false;restoringPdfPlan=false;
  cards.replaceChildren();$('warnings').replaceChildren();$('warnings').hidden=true;workspace.hidden=true;$('progress-wrap').hidden=true;dl.disabled=true;$('sizes').textContent='';$('summary').textContent='';$('review-count').textContent='';if(currentURL){URL.revokeObjectURL(currentURL);currentURL=null}picker.value='';$('document-mode').value='auto';zone.hidden=false;syncActions();void checkpointSources();
 }
 $('reset').onclick=reset;
@@ -3086,8 +3087,16 @@ function duplicateSourcePage(index){
  repaint();openCorrection(index+1);
  status('Tessera aggiunta dalla stessa fotografia. Seleziona i 4 angoli e premi Applica.');
 }
+function checkpointPdfOrder(){
+ if(!recoveryEnabled||busy||processing||pending.length||failedSources.length||restoringPdfPlan)return false;
+ const plans=window.DocFixPdfRecovery?.capture(sourceFiles,entries);
+ if(!plans)return false;
+ for(const item of sourceFiles)item.pdfPlan=plans.get(item.id);
+ void checkpointSources();return true;
+}
 function checkpointManualOrder(){
  if(!recoveryEnabled)return;
+ if(checkpointPdfOrder())return;
  const order=window.DocFixRecoveryOrder?.orderSources(sourceFiles,entries);
  if(!order){note('Ordine manuale valido per il PDF corrente. Le pratiche con più pagine per originale richiedono un nuovo controllo dopo il ripristino.');return;}
  sourceFiles=order;void checkpointSources();
@@ -3097,7 +3106,7 @@ function moveEntry(from,to){if(busy||from===to||from<0||to<0||from>=entries.leng
 function discardUnusedSource(id){if(id===activeSource||pending.some(x=>x.id===id)||failedSources.some(x=>x.id===id)||entries.some(e=>e.sourceIndex===id))return;sourceFiles=sourceFiles.filter(s=>s.id!==id)}
 function removeEntry(index){if(busy||index<0||index>=entries.length)return;
  const [entry]=entries.splice(index,1),sourcePosition=sourceFiles.findIndex(s=>s.id===entry.sourceIndex),source=sourceFiles[sourcePosition];
- lastRemoved={entry,index,source,sourcePosition};discardUnusedSource(entry.sourceIndex);lastPdfSize=null;repaint();void checkpointSources();status('Pagina eliminata. Puoi annullare la rimozione.');}
+ lastRemoved={entry,index,source,sourcePosition};discardUnusedSource(entry.sourceIndex);lastPdfSize=null;repaint();if(!checkpointPdfOrder())void checkpointSources();status('Pagina eliminata. Puoi annullare la rimozione.');}
 function undoRemove(){if(busy||!lastRemoved)return;const {entry,index,source,sourcePosition}=lastRemoved;
  // Validate every limit before changing either collection. An unsuccessful undo
  // must not leave an orphan source file occupying memory or a source slot.
@@ -3107,7 +3116,7 @@ function undoRemove(){if(busy||!lastRemoved)return;const {entry,index,source,sou
   if(sourceFiles.length>=MAX_FILES||sourceFiles.reduce((a,s)=>a+s.file.size,0)+source.file.size>MAX_TOTAL){note('Impossibile annullare: limite massimo di file raggiunto.');return;}
   sourceFiles.splice(Math.max(0,Math.min(sourcePosition??sourceFiles.length,sourceFiles.length)),0,source);
  }
- entries.splice(Math.min(index,entries.length),0,entry);lastRemoved=null;lastPdfSize=null;repaint();void checkpointSources();status('Pagina ripristinata.');}
+ entries.splice(Math.min(index,entries.length),0,entry);lastRemoved=null;lastPdfSize=null;repaint();if(!checkpointPdfOrder())void checkpointSources();status('Pagina ripristinata.');}
 $('undo-remove').onclick=undoRemove;
 function reverseFileOrder(){
  if(busy)return;
@@ -3123,7 +3132,7 @@ function reverseFileOrder(){
  }).map(x=>x.s);
  for(const e of entries){if(e.twoUp){e.pairGroup=null;e.pairLabel=null;e.title=e.source+' · tessera '+(Number(e.splitSlot||0)+1)}}
  regroupLatestTwoUpSources(true);
- lastPdfSize=null;repaint();void checkpointSources();status(entries.length===4&&entries.every(e=>e.pairLabel)?'Fronte e retro scambiati. Le 4 tessere sono state riordinate.':'Ordine dei file invertito. Il PDF seguirà questo ordine.');
+ lastPdfSize=null;repaint();if(!checkpointPdfOrder())void checkpointSources();status(entries.length===4&&entries.every(e=>e.pairLabel)?'Fronte e retro scambiati. Le 4 tessere sono state riordinate.':'Ordine dei file invertito. Il PDF seguirà questo ordine.');
 }
 $('reverse-files').onclick=reverseFileOrder;
 function confirmPermitOrientation(entry,expected,replacement,angle){
@@ -3151,7 +3160,8 @@ function turnEntry(index,angle){
  if(!window.DocFixResultsControls?.rotateEntry(e,turn,rotate)){note('Rotazione non riuscita: anteprima precedente conservata.');return;}
  lastPdfSize=null;e.how=(e.how||'Documento').replace(/ · (Verso verificato dalla zona MRZ|Verso verificato dal testo|Orientamento non confermato)/g,'').replace(/ · Verso corretto manualmente/g,'').replace(/ · Verifica consigliata/g,'')+' · Verso corretto manualmente'+(e.geometryReview?' · Verifica i bordi':'')+(e.qualityIssues?.length?' · '+e.qualityIssues.join(' · '):'');
  const saved=sourceFiles.find(s=>s.id===e.sourceIndex);
- if(saved&&window.DocFixRecoveryEdit?.eligible(saved,entries.filter(p=>p.sourceIndex===saved.id))){
+ if(saved&&window.DocFixPdfRecovery?.isPdf(saved)&&e.pdfRecoveryEdit){e.pdfRecoveryEdit={...e.pdfRecoveryEdit,rotation:e.rotation};checkpointPdfOrder();}
+ else if(saved&&window.DocFixRecoveryEdit?.eligible(saved,entries.filter(p=>p.sourceIndex===saved.id))){
   if(saved.recoveryEdit&&saved.recoveryEditApplied){saved.recoveryEdit={...saved.recoveryEdit,rotation:e.rotation};void checkpointSources();}
   else if(e.cropVerified===true&&e.sourceQuad&&!e.manualPending)saveManualRecovery(e,'crop');
   else if(previous===e.original&&e.cropped===false&&!e.manualPending&&!e.geometryReview)saveManualRecovery(e,'full');
@@ -3163,6 +3173,11 @@ function saveManualRecovery(e,mode){
  const item=sourceFiles.find(s=>s.id===e.sourceIndex),api=window.DocFixRecoveryEdit;
  if(!item||!api)return;
  try{
+  if(window.DocFixPdfRecovery?.isPdf(item)){
+   const edit=window.DocFixPdfRecovery.captureEdit(e,mode);
+   if(edit){e.pdfRecoveryEdit=edit;if(checkpointPdfOrder())return;}
+   note('Correzione PDF conservata nella pratica aperta. Il recupero preciso richiede una pratica di soli PDF elaborati.');return;
+  }
   const pages=entries.filter(p=>p.sourceIndex===item.id),edit=api.capture(item,pages,mode);
   if(!edit){note('Correzione conservata nella pratica aperta. Il ripristino automatico supporta per ora solo fotografie singole.');return;}
   item.recoveryEdit=edit;item.recoveryEditApplied=true;void checkpointSources();
@@ -3318,7 +3333,7 @@ function addFiles(files){
   if(sourceFiles.length>=MAX_FILES){note('«'+f.name+'»: limite di 12 file raggiunto. Elimina prima una pagina o avvia una nuova pratica.');rejected++;continue}
   if(sourceFiles.reduce((n,s)=>n+s.file.size,0)+f.size>MAX_TOTAL){note('«'+f.name+'»: limite totale di 100 MB raggiunto.');rejected++;continue}
   if(entries.length+pending.length>=MAX_PAGES){note('«'+f.name+'»: limite di 40 pagine raggiunto.');rejected++;continue}
-  const item={file:f,id:nextSourceId++,batchId,batchPos:accepted.length,batchSize:0,documentMode:restoredModes.get(f)||documentMode(),recoveryHash:restoredHashes.get(f)||null,recoveryEdit:restoredEdits.get(f)||null};accepted.push(item);sourceFiles.push(item);pending.push(item);added++;
+  const item={file:f,id:nextSourceId++,batchId,batchPos:accepted.length,batchSize:0,documentMode:restoredModes.get(f)||documentMode(),recoveryHash:restoredHashes.get(f)||null,recoveryEdit:restoredEdits.get(f)||null,pdfPlan:restoredPdfPlans.get(f)||null};accepted.push(item);sourceFiles.push(item);pending.push(item);added++;
  }
  for(const item of accepted)item.batchSize=accepted.length;
  if(added){lastPdfSize=null;dl.disabled=true;if(processing){totalInBatch+=added;progress(completedInBatch,totalInBatch);}status(added+' '+(added===1?'file aggiunto':'file aggiunti')+' alla coda. Puoi aggiungere altre foto; il PDF aspetta tutti i file.');}
@@ -3527,6 +3542,7 @@ async function drainPending(){
     if(token!==sequence)return;
     if(entries.length+batch.length>MAX_PAGES)throw Error('Limite di 40 pagine raggiunto; questo file non è stato aggiunto.');
     restoreManualRecovery(item,batch);
+    if(window.DocFixPdfRecovery?.isPdf(item))item.pdfPageCount=batch.length;
     entries.push(...batch);
     const paired=regroupTwoFileFourCards(item.batchId)||regroupLatestTwoUpSources();
     const sixPaired=regroupSixCards();
@@ -3547,6 +3563,13 @@ async function drainPending(){
    // Final guarantee: the pairing is checked again after EVERY input is processed.
    const sixGrouped=manuallyOrdered?false:regroupSixCards();
    processing=false;busy=false;activeSource=null;$('progress-wrap').hidden=true;
+   if(restoringPdfPlan&&!pending.length){
+    const api=window.DocFixPdfRecovery,plan=!failedSources.length?api?.resolve(sourceFiles,entries):null;
+    const restored=plan?api.stage(plan,{rotate,rotatedQuad,validQuad:q=>window.DocFixScanner.validQuad(q),crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200),quality:qualityAudit}):null;
+    restoringPdfPlan=false;
+    if(restored){entries=restored;manuallyOrdered=true;note('Ordine e selezione delle pagine PDF recuperati. Conferma le correzioni riproposte prima di esportare.');}
+    else{note('Ordine o correzioni PDF non verificabili: tutte le pagine disponibili conservate, nessuna eliminata automaticamente.');for(const item of sourceFiles)item.pdfPlan=null;}
+   }
    const setState=twoByTwoState(),setThree=threeByTwoState();
    if(failedSources.length)status('Elaborazione conclusa con '+failedSources.length+' file non elaborati. Riprova o escludili esplicitamente; il PDF disponibile è parziale.');
    else if(setThree.incomplete)status('Set incompleto '+setThree.count+'/6 · mancano '+(6-setThree.count)+' tessere: controlla le foto.');
@@ -3792,4 +3815,4 @@ dl.onclick=()=>entries.some(e=>e.manualPending===true)?exportOriginalsSafely():e
  
 
 })();
-</script><script src="./docfix-portrait-pair-retry.js"></script><script src="./recovery-edit.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script><script src="./docfix-results-controls.js"></script></body></html>
+</script><script src="./docfix-portrait-pair-retry.js"></script><script src="./recovery-edit.js"></script><script src="./recovery-pdf-plan.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script><script src="./docfix-results-controls.js"></script></body></html>

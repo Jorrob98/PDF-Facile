@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict'),api=require('./app/recovery-pdf-plan.js');
+const make=(id,count)=>({id,file:{name:id+'.pdf'},pdfPageCount:count,recoveryHash:'a'+id,contentHash:'a'+id});
+const sources=[make(1,3),make(2,2)];
+const entry=(id,index)=>({sourceIndex:id,sourcePageIndex:index,original:{width:600,height:400},processed:{width:600,height:400},rotation:0});
+const all=[entry(1,0),entry(1,1),entry(1,2),entry(2,0),entry(2,1)];
+const edit={version:1,mode:'full',width:600,height:400,rotation:90,quad:null};
+all[2].pdfRecoveryEdit=edit;
+const selection=[all[4],all[2],all[0]];
+const plans=api.capture(sources,selection);assert.ok(plans);
+for(const s of sources)s.pdfPlan=plans.get(s.id);
+const resolved=api.resolve(sources,all);assert.deepEqual(resolved.map(x=>x.entry),selection);
+assert.equal(api.resolve(sources,all.slice(1)),null);assert.equal(api.resolve(sources,[...all,all[0]]),null);
+const original=sources[0].contentHash;sources[0].contentHash='wrong';assert.equal(api.resolve(sources,all),null);sources[0].contentHash=original;
+assert.equal(api.capture(sources,[all[0],all[0],all[4]]),null);
+assert.equal(api.capture([...sources,{id:3,file:{name:'x.jpg'}}],selection),null);
+assert.throws(()=>api.validate({version:1,count:2,pages:[{index:0,rank:0},{index:0,rank:1}]}));
+assert.throws(()=>api.validate({version:1,count:2,pages:[{index:0,rank:0},{index:1,rank:0}]}));
+const oldPlan=sources[0].pdfPlan;sources[0].pdfPlan={...oldPlan,pages:oldPlan.pages.map((p,i)=>({...p,rank:i}))};assert.equal(api.resolve(sources,all),null);sources[0].pdfPlan=oldPlan;
+const helpers={rotate:(c,a)=>a===90?{width:c.height,height:c.width}:c,rotatedQuad:q=>q,validQuad:()=>true,crop:c=>({width:c.width,height:c.height}),quality:()=>({review:false,issues:[]})};
+const staged=api.stage(resolved,helpers);assert.equal(staged.length,3);assert.equal(staged[1].rotation,90);assert.equal(staged[1].manualPending,true);assert.equal(staged[1].cropVerified,false);assert.equal(all[2].rotation,0);
+let scratch;assert.equal(api.stage(resolved,{...helpers,rotate:()=>scratch={width:400,height:600},quality:()=>{throw Error('quality')}}),null);assert.equal(scratch.width,1);assert.equal(all[2].original.width,600);
+for(let n=0;n<10000;n++){const plan=api.capture(sources,selection);assert.ok(plan);assert.equal(api.resolve(sources,all).length,3);}
+console.log('PASS PDF recovery: exact index selection, deletion, cross-file order, edit staging, corruption rejection, 10000 simulated cycles');
