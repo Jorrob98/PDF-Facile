@@ -1005,7 +1005,7 @@ async function inspectRecovery(){
   recoveryEnabled=draft?.available===true;
   if(!recoveryEnabled||!draft.items?.length){recoveryReady=true;return;}
   recoveryPending=true;recoveryReady=true;savedHashes=new Set(draft.items.map(x=>x.hash));
-  recoveryChoice('È disponibile una copia locale cifrata di '+draft.items.length+' file originali. Le correzioni salvate delle fotografie singole saranno riproposte con conferma; le correzioni compatibili dei PDF saranno riproposte con conferma; le foto multiple richiedono un nuovo controllo.',[
+  recoveryChoice('È disponibile una copia locale cifrata di '+draft.items.length+' file originali. Le correzioni salvate delle fotografie singole saranno riproposte con conferma; le correzioni compatibili dei PDF e delle fotografie singole saranno riproposte con conferma; le foto con più tessere richiedono un nuovo controllo.',[
    ['Ripristina pratica',async()=>{
     recoveryPanel.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{
@@ -3176,11 +3176,11 @@ function saveManualRecovery(e,mode){
   if(window.DocFixPdfRecovery?.isPdf(item)){
    const edit=window.DocFixPdfRecovery.captureEdit(e,mode);
    if(edit){e.pdfRecoveryEdit=edit;if(checkpointPdfOrder())return;}
-   note('Correzione PDF conservata nella pratica aperta. Il recupero preciso richiede una pratica di soli PDF elaborati.');return;
+   note('Correzione PDF conservata nella pratica aperta. Il recupero preciso richiede PDF e fotografie singole completamente elaborati.');return;
   }
   const pages=entries.filter(p=>p.sourceIndex===item.id),edit=api.capture(item,pages,mode);
   if(!edit){note('Correzione conservata nella pratica aperta. Il ripristino automatico supporta per ora solo fotografie singole.');return;}
-  item.recoveryEdit=edit;item.recoveryEditApplied=true;void checkpointSources();
+  item.recoveryEdit=edit;item.recoveryEditApplied=true;if(!checkpointPdfOrder())void checkpointSources();
  }catch(error){note('Correzione non salvata nella copia di ripristino: '+String(error?.message||error));}
 }
 function forgetManualRecovery(id){
@@ -3546,7 +3546,7 @@ async function drainPending(){
     if(token!==sequence)return;
     if(entries.length+batch.length>MAX_PAGES)throw Error('Limite di 40 pagine raggiunto; questo file non è stato aggiunto.');
     restoreManualRecovery(item,batch);
-    if(window.DocFixPdfRecovery?.isPdf(item))item.pdfPageCount=batch.length;
+    if(window.DocFixPdfRecovery?.isPdf(item))item.pdfPageCount=batch.length;else item.imagePageCount=batch.length;
     entries.push(...batch);
     const paired=regroupTwoFileFourCards(item.batchId)||regroupLatestTwoUpSources();
     const sixPaired=regroupSixCards();
@@ -3572,7 +3572,7 @@ async function drainPending(){
     const api=window.DocFixPdfRecovery,plan=!failedSources.length?api?.resolve(sourceFiles,entries):null;
     const restored=plan?api.stage(plan,{rotate,rotatedQuad,validQuad:q=>window.DocFixScanner.validQuad(q),crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200),quality:qualityAudit}):null;
     restoringPdfPlan=false;
-    if(restored){entries=restored;manuallyOrdered=true;note('Ordine e selezione delle pagine PDF recuperati. Conferma le correzioni riproposte prima di esportare.');}
+    if(restored){entries=restored;manuallyOrdered=true;note('Ordine e selezione delle pagine recuperati. Conferma le correzioni riproposte prima di esportare.');}
     else{note('Ordine o correzioni PDF non verificabili: tutte le pagine disponibili conservate, nessuna eliminata automaticamente.');/* Preserve the last saved plan until a new explicit, valid plan replaces it. */}
    }
    if(!hadRestoration&&sourceFiles.some(s=>s.pdfPlan)&&!pending.length&&!failedSources.length)checkpointPdfOrder();

@@ -23,3 +23,21 @@ const staged=api.stage(resolved,helpers);assert.equal(staged.length,3);assert.eq
 let scratch;assert.equal(api.stage(resolved,{...helpers,rotate:()=>scratch={width:400,height:600},quality:()=>{throw Error('quality')}}),null);assert.equal(scratch.width,1);assert.equal(all[2].original.width,600);
 for(let n=0;n<10000;n++){const plan=api.capture(sources,selection);assert.ok(plan);assert.equal(api.resolve(sources,all).length,3);}
 console.log('PASS PDF recovery: exact index selection, deletion, cross-file order, edit staging, corruption rejection, 10000 simulated cycles');
+
+const photo={id:3,file:{name:'same.jpg',type:'image/jpeg'},imagePageCount:1,recoveryHash:'a3',contentHash:'a3'};
+const raster={kind:'raster',sourceIndex:3,original:{width:800,height:600},processed:{width:800,height:600},rotation:0};
+const mixed=[...sources,photo],allMixed=[...all,raster],selectionMixed=[raster,all[4],all[2],all[0]];
+const mixPlans=api.capture(mixed,selectionMixed);assert.ok(mixPlans);
+for(const s of mixed)s.pdfPlan=mixPlans.get(s.id);
+assert.equal(photo.pdfPlan.version,2);assert.equal(photo.pdfPlan.width,800);assert.equal(photo.pdfPlan.pages[0].rank,0);
+assert.deepEqual(api.resolve(mixed,allMixed).map(x=>x.entry),selectionMixed);
+assert.equal(api.resolve(mixed,allMixed.slice(0,-1)),null);
+assert.equal(api.resolve(mixed,[...allMixed,{...raster}]),null);
+raster.original.width=799;assert.equal(api.resolve(mixed,allMixed),null);raster.original.width=800;
+photo.recoveryEdit=edit;assert.equal(api.resolve(mixed,allMixed),null);photo.recoveryEditApplied=true;assert.ok(api.resolve(mixed,allMixed));delete photo.recoveryEdit;
+raster.twoUp=true;assert.equal(api.capture(mixed,selectionMixed),null);assert.equal(api.resolve(mixed,allMixed),null);delete raster.twoUp;
+photo.imagePageCount=2;assert.equal(api.capture(mixed,selectionMixed),null);assert.equal(api.resolve(mixed,allMixed),null);photo.imagePageCount=1;
+assert.throws(()=>api.validate({...photo.pdfPlan,width:0}));assert.throws(()=>api.validate({...photo.pdfPlan,pages:[{index:0,rank:0,edit}]}));
+const oldPhotoPlan=photo.pdfPlan;photo.pdfPlan={version:1,count:1,pages:[{index:0,rank:0}]};assert.equal(api.resolve(mixed,allMixed),null);photo.pdfPlan=oldPhotoPlan;
+for(let n=0;n<10000;n++){assert.ok(api.capture(mixed,selectionMixed));assert.equal(api.resolve(mixed,allMixed).length,4);}
+console.log('PASS mixed PDF + single-photo recovery: 10000 simulated cycles, exact order, file and dimension mismatch, failed photo edit, ambiguous multiple cards rejected');
