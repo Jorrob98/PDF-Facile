@@ -28,8 +28,13 @@
    if(gap<h*.009||gap>h*.22||Math.abs((a.x0+a.x1)-(b.x0+b.x1))>w*.24||Math.max(a.area,b.area)/Math.min(a.area,b.area)>1.65)return null;
    return boxes;
   }
-  const a=components(24),b=components(30);if(!a||!b)return null;
-  if(a.some((x,i)=>['x0','x1','y0','y1'].some(k=>Math.abs(x[k]-b[i][k])>Math.min(x.bw,x.bh)*.055)))return null;
+  const agree=(a,b)=>a&&b&&!a.some((x,i)=>['x0','x1','y0','y1'].some(k=>Math.abs(x[k]-b[i][k])>Math.min(x.bw,x.bh)*.055));
+  let a=components(24),b=components(30),lowContrast=false;
+  if(!agree(a,b)){
+   // Second, sensitive proposal only. No replacement of approved crops.
+   a=components(12);b=components(16);lowContrast=true;
+   if(!agree(a,b))return null;
+  }
   function fit(box,side,threshold=18){
    const vertical=side===0||side===2,low=side===0||side===1;
    const t0=vertical?box.y0:box.x0,t1=vertical?box.y1:box.x1;
@@ -69,7 +74,9 @@
    if(height/width<1.35||height/width>1.85||width<box.bw*.83||height<box.bh*.88)return null;
    return {quad:q.map(p=>({x:p.x/w,y:p.y/h})),support:sides.map(s=>s.support),fitted:measured===4};
   }
-  return a.map(box=>{const fitResult=corners(box);return {quad:fitResult?.quad||[{x:box.x0/w,y:box.y0/h},{x:(box.x1+1)/w,y:box.y0/h},{x:(box.x1+1)/w,y:(box.y1+1)/h},{x:box.x0/w,y:(box.y1+1)/h}],fitted:fitResult?.fitted===true,support:fitResult?.support||[],bounds:box};});
+  const proposals=a.map(box=>{const fitResult=corners(box);return {quad:fitResult?.quad||[{x:box.x0/w,y:box.y0/h},{x:(box.x1+1)/w,y:box.y0/h},{x:(box.x1+1)/w,y:(box.y1+1)/h},{x:box.x0/w,y:(box.y1+1)/h}],fitted:fitResult?.fitted===true&&!lowContrast,support:fitResult?.support||[],bounds:box,lowContrast};});
+  if(lowContrast&&proposals.some(p=>p.support.length!==4||p.support.some(v=>v<.73)))return null;
+  return proposals;
  }
  function detect(original){const scan=globalThis.DocFixScanner;if(!scan?.resize||!original?.width||!original?.height)return null;let sample;
   try{sample=scan.resize(original,800);const d=sample.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sample.width,sample.height).data;return detectRGBA(d,sample.width,sample.height);}catch{return null;}finally{if(sample&&sample!==original)sample.width=sample.height=1;}}

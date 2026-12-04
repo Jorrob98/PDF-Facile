@@ -23,5 +23,6 @@ const run=new Function('window','rotate','nearlyBlankCandidate','qualityAudit',s
 const entries=()=>[q1,q2].map(sourceQuad=>({kind:'raster',original,processed:{width:1164,height:744},sourceQuad,manualPending:true,cropVerified:false}));
 let e=entries();assert.equal(run(e),true);assert.equal(calls,1);assert.equal(e[0].manualPending,true);assert.equal(e[0].cropVerified,false);assert.equal(e[1].manualPending,false);assert.equal(e[1].cropVerified,true);assert.equal(e[1].rotation,90);assert.equal(original.width,1200);
 for(const v of ['reject','outside']){mode=v;e=entries();assert.equal(run(e),true);assert.ok(e.every(x=>x.manualPending&&!x.cropVerified));}
+mode='good';candidates[1].lowContrast=true;e=entries();const beforeCalls=calls;assert.equal(run(e),true);assert.equal(calls,beforeCalls);assert.equal(e[1].manualPending,true);assert.equal(e[1].cropVerified,false);delete candidates[1].lowContrast;
 e=entries();e[0].cropVerified=true;assert.equal(run(e),false);assert.equal(e[1].processed.width,1164);
 console.log('PASS: independent physical audit, predicted-side rejection, outside-audit rejection and verified crop preservation');
