@@ -41,3 +41,21 @@ assert.throws(()=>api.validate({...photo.pdfPlan,width:0}));assert.throws(()=>ap
 const oldPhotoPlan=photo.pdfPlan;photo.pdfPlan={version:1,count:1,pages:[{index:0,rank:0}]};assert.equal(api.resolve(mixed,allMixed),null);photo.pdfPlan=oldPhotoPlan;
 for(let n=0;n<10000;n++){assert.ok(api.capture(mixed,selectionMixed));assert.equal(api.resolve(mixed,allMixed).length,4);}
 console.log('PASS mixed PDF + single-photo recovery: 10000 simulated cycles, exact order, file and dimension mismatch, failed photo edit, ambiguous multiple cards rejected');
+
+const cardSource={id:4,file:{name:'two.jpg',type:'image/jpeg'},imagePageCount:2,recoveryHash:'a4',contentHash:'a4'};
+const cardOriginal={width:1200,height:1600};
+const rect=(x,y)=>[{x,y},{x:x+.28,y},{x:x+.28,y:y+.22},{x,y:y+.22}];
+const cards=[{kind:'raster',sourceIndex:4,original:cardOriginal,processed:{width:500,height:300},sourceQuad:rect(.1,.1),rotation:0,cropVerified:true},{kind:'raster',sourceIndex:4,original:cardOriginal,processed:{width:500,height:300},sourceQuad:rect(.1,.5),rotation:0,cropVerified:true}];
+assert.equal(api.initializeCards(cardSource,cards),true);
+const correction=rect(.11,.12);cards[0].sourceQuad=correction;cards[0].cardRecoveryEdit=api.captureCardEdit(cards[0],'crop');assert.ok(cards[0].cardRecoveryEdit);
+const cardPlan=api.capture([cardSource],[cards[1],cards[0]]);assert.ok(cardPlan);cardSource.pdfPlan=cardPlan.get(4);assert.equal(cardSource.pdfPlan.version,3);
+const restoredCards=cards.map((e,i)=>({...e,sourceQuad:rect(.1,i===0?.1:.5),cardRecoveryEdit:null}));
+assert.equal(api.initializeCards(cardSource,restoredCards),true);
+const recovered=api.resolve([cardSource],restoredCards.slice().reverse());assert.ok(recovered);assert.equal(recovered[0].entry,restoredCards[1]);assert.equal(recovered[1].entry,restoredCards[0]);assert.deepEqual(recovered[1].edit.quad,correction);
+const stagedCards=api.stage(recovered,helpers);assert.equal(stagedCards[1].manualPending,true);assert.equal(stagedCards[1].cropVerified,false);assert.ok(stagedCards[1].cardRecoveryEdit);
+const selectedOnly=api.capture([cardSource],[cards[0]]);assert.ok(selectedOnly);cardSource.pdfPlan=selectedOnly.get(4);assert.equal(api.resolve([cardSource],restoredCards).length,1);cardSource.pdfPlan=cardPlan.get(4);
+const oldAnchor=restoredCards[1].cardRecoveryAnchor;restoredCards[1].cardRecoveryAnchor=rect(.11,.5);assert.equal(api.resolve([cardSource],restoredCards),null);restoredCards[1].cardRecoveryAnchor=oldAnchor;
+assert.equal(api.resolve([cardSource],[restoredCards[0],restoredCards[0]]),null);
+assert.equal(api.capture([cardSource],[cards[0],cards[0]]),null);assert.equal(api.captureCardEdit(cards[0],'full'),null);
+for(let n=0;n<10000;n++){assert.ok(api.capture([cardSource],[cards[1],cards[0]]));assert.equal(api.resolve([cardSource],restoredCards).length,2);}
+console.log('PASS multiple-card recovery: 10000 simulated cycles, geometry identity, reverse detection order, selection, edit retention and mismatch rejection');
