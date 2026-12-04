@@ -14,6 +14,7 @@ assert.equal(api.resolve(sources,all.slice(1)),null);assert.equal(api.resolve(so
 const original=sources[0].contentHash;sources[0].contentHash='wrong';assert.equal(api.resolve(sources,all),null);sources[0].contentHash=original;
 assert.equal(api.capture(sources,[all[0],all[0],all[4]]),null);
 assert.equal(api.capture([...sources,{id:3,file:{name:'x.jpg'}}],selection),null);
+assert.equal(api.capture([{...sources[0],pdfPageCount:40},sources[1]],selection),null);
 assert.throws(()=>api.validate({version:1,count:2,pages:[{index:0,rank:0},{index:0,rank:1}]}));
 assert.throws(()=>api.validate({version:1,count:2,pages:[{index:0,rank:0},{index:1,rank:0}]}));
 const oldPlan=sources[0].pdfPlan;sources[0].pdfPlan={...oldPlan,pages:oldPlan.pages.map((p,i)=>({...p,rank:i}))};assert.equal(api.resolve(sources,all),null);sources[0].pdfPlan=oldPlan;

@@ -18,6 +18,7 @@
  }
  function capture(sources,entries){
   if(!Array.isArray(sources)||!sources.length||sources.length>12||!Array.isArray(entries)||!entries.length||entries.length>MAX||sources.some(s=>!isPdf(s)||!integer(s.pdfPageCount,1,MAX)))return null;
+  if(sources.reduce((sum,s)=>sum+s.pdfPageCount,0)>MAX)return null;
   const ids=new Map(sources.map(s=>[s.id,{version:1,count:s.pdfPageCount,pages:[]}]));
   if(ids.size!==sources.length)return null;
   for(let rank=0;rank<entries.length;rank++){

@@ -3308,13 +3308,17 @@ function editorTurn(delta){if(editIndex<0)return;editRotation=(editRotation+delt
 $('edit-rotate').onclick=()=>editorTurn(90);
 $('edit-left').onclick=()=>editorTurn(270);
 $('edit-flip').onclick=()=>editorTurn(180);
-$('edit-full').onclick=()=>{if(editIndex<0)return;const e=entries[editIndex];
- if(e.manualSplitPair===true){
-  alert('Questa pagina fa parte di due tessere separate. Conferma il perimetro con i 4 angoli oppure usa Annulla separazione.');return;
- }
- e.rotation=editRotation;e.processed=editSource;e.cropped=false;e.cropVerified=undefined;e.sourceQuad=null;e.vectorCrop=null;e.geometryReview=false;e.orientationReview=false;e.manualPending=false;const q=qualityAudit(e.processed,null);e.qualityReview=q.review;e.qualityIssues=q.issues;e.qualityMetrics=q.metrics;e.review=q.review;e.how='Pagina completa · Verso confermato'+(q.issues.length?' · '+q.issues.join(' · '):'');lastPdfSize=null;saveManualRecovery(e,'full');closeCorrection();repaint();document.dispatchEvent(new CustomEvent('docfix:entry-changed',{detail:{entry:e}}))};
-$('edit-apply').onclick=()=>{if(editIndex<0)return;if(!window.DocFixScanner.validQuad(editQuad)){alert('Gli angoli si incrociano. Riprova.');return}
- const e=entries[editIndex];e.rotation=editRotation;e.processed=window.DocFixScanner.process(editSource,{crop:true,quad:editQuad,rotation:0,filter:'original',strength:0},4200);e.cropped=true;e.cropVerified=true;e.geometryReview=false;e.orientationReview=false;e.vectorCrop=null;e.sourceQuad=rotatedQuad(editQuad,(360-editRotation)%360);e.manualPending=false;const q=qualityAudit(e.processed,e.sourceQuad);e.qualityReview=q.review;e.qualityIssues=q.issues;e.qualityMetrics=q.metrics;e.review=q.review;e.how='Ritaglio verificato'+(q.issues.length?' · '+q.issues.join(' · '):'');lastPdfSize=null;saveManualRecovery(e,'crop');closeCorrection();repaint();document.dispatchEvent(new CustomEvent('docfix:entry-changed',{detail:{entry:e}}))};
+function commitEditor(mode){
+ if(editIndex<0||busy||exporting||emergencyExporting)return;
+ const e=entries[editIndex];if(!e)return;
+ if(mode==='full'&&e.manualSplitPair===true){alert('Questa pagina fa parte di due tessere separate. Conferma il perimetro con i 4 angoli oppure usa Annulla separazione.');return;}
+ if(mode==='crop'&&!window.DocFixScanner.validQuad(editQuad)){alert('Gli angoli si incrociano. Riprova.');return;}
+ const ok=window.DocFixManualEdit?.commit(e,editSource,editRotation,editQuad,mode,{validQuad:q=>window.DocFixScanner.validQuad(q),rotatedQuad,crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200),quality:qualityAudit});
+ if(!ok){alert('Correzione non applicata: anteprima precedente conservata. Controlla gli angoli e riprova.');return;}
+ lastPdfSize=null;saveManualRecovery(e,mode);closeCorrection();repaint();document.dispatchEvent(new CustomEvent('docfix:entry-changed',{detail:{entry:e}}));
+}
+$('edit-full').onclick=()=>commitEditor('full');
+$('edit-apply').onclick=()=>commitEditor('crop');
 function sameSelectedFile(a,b){
  // A filename alone is not enough: WhatsApp can reuse it.
  // Require same size, MIME and positive modification date as well.
@@ -3563,13 +3567,15 @@ async function drainPending(){
    // Final guarantee: the pairing is checked again after EVERY input is processed.
    const sixGrouped=manuallyOrdered?false:regroupSixCards();
    processing=false;busy=false;activeSource=null;$('progress-wrap').hidden=true;
+   const hadRestoration=restoringPdfPlan;
    if(restoringPdfPlan&&!pending.length){
     const api=window.DocFixPdfRecovery,plan=!failedSources.length?api?.resolve(sourceFiles,entries):null;
     const restored=plan?api.stage(plan,{rotate,rotatedQuad,validQuad:q=>window.DocFixScanner.validQuad(q),crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200),quality:qualityAudit}):null;
     restoringPdfPlan=false;
     if(restored){entries=restored;manuallyOrdered=true;note('Ordine e selezione delle pagine PDF recuperati. Conferma le correzioni riproposte prima di esportare.');}
-    else{note('Ordine o correzioni PDF non verificabili: tutte le pagine disponibili conservate, nessuna eliminata automaticamente.');for(const item of sourceFiles)item.pdfPlan=null;}
+    else{note('Ordine o correzioni PDF non verificabili: tutte le pagine disponibili conservate, nessuna eliminata automaticamente.');/* Preserve the last saved plan until a new explicit, valid plan replaces it. */}
    }
+   if(!hadRestoration&&sourceFiles.some(s=>s.pdfPlan)&&!pending.length&&!failedSources.length)checkpointPdfOrder();
    const setState=twoByTwoState(),setThree=threeByTwoState();
    if(failedSources.length)status('Elaborazione conclusa con '+failedSources.length+' file non elaborati. Riprova o escludili esplicitamente; il PDF disponibile è parziale.');
    else if(setThree.incomplete)status('Set incompleto '+setThree.count+'/6 · mancano '+(6-setThree.count)+' tessere: controlla le foto.');
@@ -3815,4 +3821,4 @@ dl.onclick=()=>entries.some(e=>e.manualPending===true)?exportOriginalsSafely():e
  
 
 })();
-</script><script src="./docfix-portrait-pair-retry.js"></script><script src="./recovery-edit.js"></script><script src="./recovery-pdf-plan.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script><script src="./docfix-results-controls.js"></script></body></html>
+</script><script src="./docfix-portrait-pair-retry.js"></script><script src="./recovery-edit.js"></script><script src="./recovery-pdf-plan.js"></script><script src="./docfix-manual-edit.js"></script><script src="./recovery-order.js"></script><script src="./stability.js"></script><script src="./docfix-card-finish.js"></script><script src="./docfix-landscape-orientation.js"></script><script src="./ocr-max.js"></script><script src="./docfix-ui-refresh.js"></script><script src="./docfix-qa-review.js"></script><script src="./docfix-results-controls.js"></script></body></html>
