@@ -7,7 +7,7 @@
  const anchor=q=>{if(!edit.validQuad(q))return null;const normalized=q.map(p=>({x:Math.round(p.x*100000)/100000,y:Math.round(p.y*100000)/100000}));return edit.validQuad(normalized)?normalized:null;};
  const key=q=>JSON.stringify(q);
  function initializeCards(item,batch){
-  if(!item||!Array.isArray(batch)||![2,3].includes(batch.length)||batch.some(e=>e?.kind!=='raster'||e.sourceIndex!==item.id||e.sourcePageIndex!=null||e.manualSplitPair||e.contactGroup||e.original!==batch[0].original))return false;
+  if(!item||!Array.isArray(batch)||![2,3].includes(batch.length)||Array.from(batch).some(e=>e?.kind!=='raster'||e.sourceIndex!==item.id||e.sourcePageIndex!=null||e.manualSplitPair||e.contactGroup||e.original!==batch[0].original))return false;
   const anchors=batch.map(e=>anchor(e.sourceQuad));if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==batch.length)return false;
   item.cardRecoveryAnchors=anchors;
   for(let i=0;i<batch.length;i++)batch[i].cardRecoveryAnchor=anchors[i];
@@ -18,7 +18,7 @@
   if(plan==null)return null;
   const photo=plan.version===2&&plan.kind==='photo',cards=plan.version===3&&plan.kind==='cards';
   let anchors=null;
-  if(cards){if(![2,3].includes(plan.count)||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.anchors)||plan.anchors.length!==plan.count)throw Error('Piano tessere non valido');anchors=plan.anchors.map(anchor);if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==plan.count)throw Error('Tessere ambigue');}
+  if(cards){if(![2,3].includes(plan.count)||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.anchors)||plan.anchors.length!==plan.count)throw Error('Piano tessere non valido');anchors=Array.from(plan.anchors,anchor);if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==plan.count)throw Error('Tessere ambigue');}
   if(photo){if(plan.count!==1||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.pages)||plan.pages.length!==1||plan.pages[0]?.edit!=null)throw Error('Piano fotografia non valido');}
   if((plan.version!==1&&!photo&&!cards)||!integer(plan.count,1,MAX)||!Array.isArray(plan.pages)||!plan.pages.length||plan.pages.length>plan.count)throw Error('Piano PDF di ripristino non valido');
   const indices=new Set(),ranks=new Set();
@@ -31,7 +31,7 @@
   return photo?{version:2,kind:'photo',count:1,width:plan.width,height:plan.height,pages}:{version:1,count:plan.count,pages};
  }
  function capture(sources,entries){
-  if(!Array.isArray(sources)||!sources.length||sources.length>12||!Array.isArray(entries)||!entries.length||entries.length>MAX||sources.some(s=>!s||!integer(s.id,1,Number.MAX_SAFE_INTEGER)))return null;
+  if(!Array.isArray(sources)||!sources.length||sources.length>12||!Array.isArray(entries)||!entries.length||entries.length>MAX||Array.from(sources).some(s=>!s||!integer(s.id,1,Number.MAX_SAFE_INTEGER)))return null;
   const ids=new Map();
   for(const s of sources){
    if(isPdf(s)){if(!integer(s.pdfPageCount,1,MAX))return null;ids.set(s.id,{version:1,count:s.pdfPageCount,pages:[]});}
@@ -52,7 +52,7 @@
   try{return new Map([...ids].map(([id,p])=>[id,validate(p)]));}catch{return null;}
  }
  function resolve(sources,entries){
-  if(!Array.isArray(sources)||!sources.length||!Array.isArray(entries)||sources.some(s=>!s||!s.pdfPlan||s.recoveryHash!==s.contentHash||!s.recoveryHash))return null;
+  if(!Array.isArray(sources)||!sources.length||!Array.isArray(entries)||Array.from(sources).some(s=>!s||!s.pdfPlan||s.recoveryHash!==s.contentHash||!s.recoveryHash))return null;
   const selected=[],seen=new Set(),ids=new Set();
   try{
    for(const s of sources){
@@ -86,7 +86,10 @@
  // order only after every requested edit succeeds. Keep original canvases.
  function stage(plan,helpers){
   if(!Array.isArray(plan)||!plan.length)return null;
-  const out=[],allocated=new Set();
+  const out=[],allocated=new Set(),protectedCanvases=new Set();
+  for(const p of plan){if(!p?.entry)return null;for(const c of [p.entry.original,p.entry.processed])if(c)protectedCanvases.add(c);}
+  const validCanvas=c=>c&&Number.isSafeInteger(c.width)&&Number.isSafeInteger(c.height)&&c.width>1&&c.height>1;
+  const own=c=>{if(c&&!protectedCanvases.has(c))allocated.add(c);};
   try{
    for(const p of plan){
     const e=p.entry;
@@ -94,19 +97,21 @@
     const d=edit.validate(p.edit),clone={...e},original=e.original;
     let rotated=null,result=null;
     try{
-     rotated=helpers.rotate(original,d.rotation);if(rotated!==original)allocated.add(rotated);
+     rotated=helpers.rotate(original,d.rotation);own(rotated);
+     if(!validCanvas(rotated)||rotated!==original&&protectedCanvases.has(rotated))throw Error('Anteprima di rotazione non valida');
      if(d.mode==='crop'){
       const quad=helpers.rotatedQuad(d.quad,d.rotation);
       if(!helpers.validQuad(quad))throw Error('Angoli PDF non validi');
       result=helpers.crop(rotated,quad);
      }else result=rotated;
-     if(!result?.width||!result?.height)throw Error('Anteprima PDF non valida');
-     if(result!==original)allocated.add(result);
+     own(result);
+     if(!validCanvas(result)||d.mode==='crop'&&(result===rotated||protectedCanvases.has(result)))throw Error('Anteprima PDF non valida');
      const quality=helpers.quality(result,d.mode==='crop'?d.quad:null);
+     if(!quality||!Array.isArray(quality.issues))throw Error('Verifica qualità non valida');
      Object.assign(clone,{processed:result,sourceQuad:d.quad,rotation:d.rotation,vectorCrop:null,cropped:d.mode==='crop',cropVerified:false,geometryReview:true,orientationReview:false,manualPending:true,review:true,visualProvisional:true,qualityReview:!!quality.review,qualityIssues:quality.issues||[],qualityMetrics:quality.metrics,...(e.cardRecoveryAnchor?{cardRecoveryEdit:d}:{pdfRecoveryEdit:d}),how:'Correzione recuperata · conferma prima del PDF'});
      out.push(clone);
     }finally{
-     if(rotated&&rotated!==original&&rotated!==result){rotated.width=rotated.height=1;allocated.delete(rotated);}
+     if(rotated&&allocated.has(rotated)&&rotated!==result){rotated.width=rotated.height=1;allocated.delete(rotated);}
     }
    }
    return out;
