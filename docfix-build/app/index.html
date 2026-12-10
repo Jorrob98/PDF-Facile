@@ -133,7 +133,7 @@ body{min-height:100vh;background:radial-gradient(circle at 18% -10%,#dcf6f0 0,tr
 <main><section class="intro"><div class="eyebrow">DOCUMENTI · RITAGLIO INTELLIGENTE · PDF</div><h1>Ogni documento,<br><em>come deve essere.</em></h1><p>Importa foto, tessere o PDF. DocFix sistema bordi e orientamento, ti mostra il risultato e prepara il file da salvare.</p></section>
 <details class="intake-more"><summary>Tipo di documento · facoltativo</summary><div class="source-mode"><label for="document-mode">Tipo di documenti</label><select id="document-mode" aria-label="Tipo di documenti da caricare"><option value="auto" selected>Automatico</option><option value="page">Libretti / dichiarazioni / A4 · pagina intera</option><option value="cards">Tessere · cerca documenti nella foto</option></select></div></details>
 <section id="dropzone" role="button" tabindex="0" aria-label="Carica foto o PDF" class="dropzone"><span class="upload-icon">↥</span><h2>Trascina qui foto e PDF</h2><p>Oppure selezionali dal dispositivo</p><div class="choose">+ Aggiungi foto o PDF</div><small>JPG, PNG, WebP, PDF · più file insieme · Ctrl+O per aprire · Ctrl+V per incollare una foto</small></section><input hidden id="picker" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" multiple>
-<section id="workspace" class="workspace" hidden><div class="result-header"><div><div class="eyebrow">RISULTATO</div><h2>I tuoi documenti</h2></div><span id="summary" class="pill"></span></div><p id="status" role="status" class="status" aria-live="polite"></p><div id="progress-wrap" class="progress-wrap" hidden><span id="progress-label">0%</span><div id="progress-track" role="progressbar" aria-label="Avanzamento file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="progress-bar"></div></div></div><div class="review-row"><span>Controlla le anteprime e correggi solo dove serve.</span><strong id="review-count"></strong></div><div class="batch-toolbar"><button type="button" id="add-more" class="add-more">＋ Aggiungi altre foto o PDF</button><label class="preview-size-control" for="preview-size">Anteprime <select id="preview-size"><option value="compact">Piccole</option><option value="auto" selected>Automatiche</option><option value="large">Grandi</option></select></label><details class="batch-more"><summary>Altre operazioni</summary><div><button type="button" id="reverse-files" class="add-more" hidden>↕ Inverti ordine file</button><span id="queue-count" role="status" aria-live="polite" hidden></span><button type="button" id="undo-remove" class="undo-remove" hidden>↶ Annulla eliminazione</button></div></details></div><div id="cards" class="pages"></div><div id="warnings" class="warnings" hidden></div><details class="advanced-options"><summary>Opzioni PDF</summary><div class="quality-choice"><label for="pdf-quality">Qualità del PDF</label><select id="pdf-quality" aria-label="Qualità del PDF"><option value="high" selected>Alta qualità · consigliata</option><option value="compact">PDF più leggero</option></select><small>Alta qualità preserva maggiormente scritte e dettagli; foto già sfocate non possono essere recuperate.</small></div><div class="layout-choice"><label for="pdf-layout">Impaginazione</label><select id="pdf-layout" aria-label="Impaginazione PDF"><option value="document" selected>Forma originale del documento</option><option value="a4">A4 per stampare · documento intero centrato</option></select><small>Il PDF rispetta sempre le proporzioni e non taglia i bordi. L’opzione A4 aggiunge margini bianchi per la stampa.</small></div><div class="layout-choice"><label for="crop-engine">Motore ritaglio</label><select id="crop-engine" aria-label="Motore ritaglio"><option value="smart" selected>Preciso · verifica 4 bordi reali</option><option value="legacy">Compatibilità · motore precedente</option></select><small>La scelta vale per i prossimi documenti caricati. Con bordi incerti la foto viene conservata e puoi usare Correggi. Puoi tornare al motore precedente.</small></div></details><div class="action-bar"><button type="button" id="download" disabled class="download">↓ Scarica PDF pronto</button><button type="button" id="download-ready" hidden class="reset" title="Salva subito le pagine già elaborate, anche se manca un documento">↓ Salva pagine disponibili</button><button type="button" id="reset" class="reset">+ Nuovo documento</button></div><p id="sizes" class="sizes"></p></section>
+<section id="workspace" class="workspace" hidden><div class="result-header"><div><div class="eyebrow">RISULTATO</div><h2>I tuoi documenti</h2></div><span id="summary" class="pill"></span></div><p id="status" role="status" class="status" aria-live="polite"></p><div id="progress-wrap" class="progress-wrap" hidden><span id="progress-label">0%</span><div id="progress-track" role="progressbar" aria-label="Avanzamento file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="progress-bar"></div></div></div><div class="review-row"><span>Controlla le anteprime e correggi solo dove serve.</span><strong id="review-count"></strong></div><div class="batch-toolbar"><button type="button" id="add-more" class="add-more">＋ Aggiungi altre foto o PDF</button><label class="preview-size-control" for="preview-size">Anteprime <select id="preview-size"><option value="compact">Piccole</option><option value="auto" selected>Automatiche</option><option value="large">Grandi</option></select></label><details class="batch-more"><summary>Altre operazioni</summary><div><button type="button" id="reverse-files" class="add-more" hidden>↕ Inverti ordine file</button><span id="queue-count" role="status" aria-live="polite" hidden></span><button type="button" id="undo-remove" class="undo-remove" hidden>↶ Annulla eliminazione</button></div></details></div><div id="cards" class="pages"></div><div id="warnings" class="warnings" hidden></div><details class="advanced-options"><summary>Opzioni PDF</summary><div class="quality-choice"><label for="pdf-quality">Qualità del PDF</label><select id="pdf-quality" aria-label="Qualità del PDF"><option value="high" selected>Alta qualità · consigliata</option><option value="shadow">Alta qualità · attenua ombre leggere</option><option value="compact">PDF più leggero</option></select><small>Alta qualità preserva maggiormente scritte e dettagli. Attenua ombre: solo copia fotografica, correzione lieve e facoltativa; non ricostruisce testo coperto da riflessi.</small></div><div class="layout-choice"><label for="pdf-layout">Impaginazione</label><select id="pdf-layout" aria-label="Impaginazione PDF"><option value="document" selected>Forma originale del documento</option><option value="a4">A4 per stampare · documento intero centrato</option></select><small>Il PDF rispetta sempre le proporzioni e non taglia i bordi. L’opzione A4 aggiunge margini bianchi per la stampa.</small></div><div class="layout-choice"><label for="crop-engine">Motore ritaglio</label><select id="crop-engine" aria-label="Motore ritaglio"><option value="smart" selected>Preciso · verifica 4 bordi reali</option><option value="legacy">Compatibilità · motore precedente</option></select><small>La scelta vale per i prossimi documenti caricati. Con bordi incerti la foto viene conservata e puoi usare Correggi. Puoi tornare al motore precedente.</small></div></details><div class="action-bar"><button type="button" id="download" disabled class="download">↓ Scarica PDF pronto</button><button type="button" id="download-ready" hidden class="reset" title="Salva subito le pagine già elaborate, anche se manca un documento">↓ Salva pagine disponibili</button><button type="button" id="reset" class="reset">+ Nuovo documento</button></div><p id="sizes" class="sizes"></p></section>
 <div class="bottom"><div class="bottom-icon">♧</div><div><strong>Privacy sotto controllo</strong><span>PDF e correzioni restano sul PC. Se attivi OCR MAX Cloud, solo le immagini necessarie all’OCR vengono inviate ai provider cloud che hai configurato.</span></div></div></main>
 <footer>DocFix Desktop · Versione 1.9.34 · Gruppi 1–7 <span>by Jorrob</span></footer></div>
 <div id="editor" class="editor-overlay" hidden><div class="editor-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="editor-head"><div><span class="eyebrow">CORREZIONE</span><h2 id="edit-title">Pagina</h2></div><button type="button" id="edit-close" aria-label="Chiudi">×</button></div><p>Trascina i quattro angoli sul bordo reale del documento. Puoi ingrandire i punti per rifinire il ritaglio.</p><div class="editor-frame"><img id="editor-image" alt="Documento da correggere"><div id="corners" class="corners"><svg class="quad" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon id="frame-poly" points=""/></svg></div></div>
@@ -190,7 +190,7 @@ function area(q){return Math.abs(q.reduce((sum,p,i)=>sum+p.x*q[(i+1)%q.length].y
 function defaultQuad(){return [{x:.035,y:.035},{x:.965,y:.035},{x:.965,y:.965},{x:.035,y:.965}]}
 function normalize(quad,width,height){return quad.map(p=>({x:p.x/width,y:p.y/height}))}
 function validQuad(quad){if(!quad||quad.length!==4||quad.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return false;const cross=[];for(let i=0;i<4;i++){let a=quad[i],b=quad[(i+1)%4],c=quad[(i+2)%4];cross.push((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x))}return cross.every(c=>c>0.004)||cross.every(c=>c<-.004)}
-function downsample(source,maxSide=420){const ratio=Math.min(1,maxSide/Math.max(source.width,source.height)),w=Math.max(1,Math.floor(source.width*ratio)),h=Math.max(1,Math.floor(source.height*ratio));const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0,w,h);return {w,h,rgba:ctx.getImageData(0,0,w,h).data};}
+function downsample(source,maxSide=420){const ratio=Math.min(1,maxSide/Math.max(source.width,source.height)),w=Math.max(1,Math.floor(source.width*ratio)),h=Math.max(1,Math.floor(source.height*ratio));const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;try{const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0,w,h);return {w,h,rgba:ctx.getImageData(0,0,w,h).data};}finally{canvas.width=canvas.height=1;}}
 function histogramMedian(hist,total){let sum=0;for(let i=0;i<256;i++){sum+=hist[i];if(sum>=total/2)return i}return 0}
 function otsuThreshold(hist,total){let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let low=0,left=0,best=0,threshold=128;for(let t=0;t<256;t++){left+=hist[t];if(!left)continue;let right=total-left;if(!right)break;low+=t*hist[t];const a=low/left,b=(sum-low)/right,score=left*right*(a-b)*(a-b);if(score>best){best=score;threshold=t}}return threshold}
 
@@ -767,7 +767,47 @@ function backgroundModel(canvas){
    return smooth[iy*nx+ix]*(1-a)*(1-b)+smooth[iy*nx+xx]*a*(1-b)+smooth[yy*nx+ix]*(1-a)*b+smooth[yy*nx+xx]*a*b;
   }};
 }
+/* Optional PDF-only, bounded light correction. Chroma, dark strokes and
+   saturated highlights are left alone; never add or infer missing content. */
+function paperShadowRGBA(p,w,h,model){
+ if(!model||!Number.isFinite(model.variation)||model.variation<18||model.target<175||model.target>241||!Number.isFinite(model.ambient)||model.ambient<185||p.length!==w*h*4)return false;
+ let changed=false;
+ for(let y=0;y<h;y++){
+  let left=0,slope=0;
+  for(let x=0;x<w;x++){
+   if(x%12===0){
+    left=model.sample(x,y);const rightX=Math.min(w-1,x+12),right=model.sample(rightX,y);
+    slope=(right-left)/Math.max(1,rightX-x);
+   }
+   const i=(y*w+x)*4,r=p[i],g=p[i+1],b=p[i+2];
+   const lum=.2126*r+.7152*g+.0722*b,chroma=Math.max(r,g,b)-Math.min(r,g,b);
+   if(p[i+3]!==255||lum<95||lum>235||chroma>32)continue;
+   const local=left+slope*(x%12);
+   if(!Number.isFinite(local)||local<105||local>model.target-12)continue;
+   const bg=clamp((lum/local-.72)/.25,0,1);
+   const neutral=clamp((32-chroma)/18,0,1);
+   const gain=Math.min(18,Math.max(0,model.target-local)*.25)*bg*neutral;
+   const add=Math.min(255-Math.max(r,g,b),Math.round(gain));
+   if(add>0){p[i]=r+add;p[i+1]=g+add;p[i+2]=b+add;changed=true;}
+  }
+ }
+ return changed;
+}
+function paperShadowCopy(c){
+ if(!c||!c.width||!c.height)return c;
+ const model=backgroundModel(c);
+ if(model.variation<18||model.ambient<185)return c;
+ const out=document.createElement('canvas');out.width=c.width;out.height=c.height;
+ let keep=false;
+ try{
+  const ctx=out.getContext('2d',{willReadFrequently:true});ctx.drawImage(c,0,0);
+  const im=ctx.getImageData(0,0,out.width,out.height);
+  if(!paperShadowRGBA(im.data,out.width,out.height,model))return c;
+  ctx.putImageData(im,0,0);keep=true;return out;
+ }finally{if(!keep)out.width=out.height=1;}
+}
 function filter(c,mode,strength=65){
+ if(mode==='paper-shadow')return paperShadowCopy(c);
  if(mode==='original'||(['smart','shadow'].includes(mode)&&Number(strength)<=0))return c;
  // Always duplicate the pixels: switching filters must never damage originals.
  const out=document.createElement('canvas');out.width=c.width;out.height=c.height;
@@ -822,14 +862,16 @@ function filter(c,mode,strength=65){
  ctx.putImageData(im,0,0);return out;
 }
 function process(source,state,limit=1200){
- // On preview-only crops, sampling the entire decoded photo is unnecessary.
- // Geometry uses normalized corners, so scaling source first is equivalent
- // within the preview's resolution and saves bandwidth/allocations.
- const src=state.crop&&limit<=1300&&Math.max(source.width,source.height)>limit*1.35
-  ?resize(source,Math.round(limit*1.35)):source;
- let canvas=state.crop?perspective(src,state.quad,limit,state.targetAspect??null):resize(src,limit);
- canvas=rotate(canvas,state.rotation||0);
- return filter(canvas,state.filter||'original',state.strength??65);
+ const owned=new Set();let output=null;
+ const own=c=>{if(c&&c!==source)owned.add(c);return c;};
+ try{
+  const src=state.crop&&limit<=1300&&Math.max(source.width,source.height)>limit*1.35
+   ?own(resize(source,Math.round(limit*1.35))):source;
+  const base=own(state.crop?perspective(src,state.quad,limit,state.targetAspect??null):resize(src,limit));
+  const oriented=own(rotate(base,state.rotation||0));
+  output=own(filter(oriented,state.filter||'original',state.strength??65));
+  return output;
+ }finally{for(const c of owned)if(c!==output)c.width=c.height=1;}
 }
 function analyzeLighting(canvas){const m=backgroundModel(canvas);return {variation:Math.round(m.variation),uneven:m.variation>=18,adequate:m.variation<9};}
 function qualityCanvas(canvas,quality=.96){const opaque=document.createElement('canvas');opaque.width=canvas.width;opaque.height=canvas.height;const ctx=opaque.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,opaque.width,opaque.height);ctx.drawImage(canvas,0,0);return new Promise((resolve,reject)=>opaque.toBlob(blob=>{opaque.width=opaque.height=0;blob?resolve(blob):reject(Error('Esportazione immagine fallita'))},'image/jpeg',quality))}
@@ -3651,10 +3693,19 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
    return true;
   }finally{try{await task.destroy();}catch{}}
  }
- async function exportRasterOffline(pages=entries){
+ async function exportRasterOffline(pages=entries,{enhance=false}={}){
  const mode=exportLayout();
+ // Only the explicit normal raster export may use the optional correction.
+ // Original/emergency copies and mixed vector documents are unchanged.
+ const apply=enhance===true&&pages.every(e=>e.kind==='raster');
+ const encode=async c=>{
+  if(!apply)return jpegBytes(c);
+  let corrected=c;
+  try{corrected=window.DocFixScanner.process(c,{crop:false,rotation:0,filter:'paper-shadow'},Math.max(c.width,c.height));return await jpegBytes(corrected);}
+  finally{if(corrected!==c)corrected.width=corrected.height=1;}
+ };
  const blob=await window.DocFixGroup5.create(pages,{
-  encodeJPEG:jpegBytes,mode,onProgress:progress,yieldFn:wait
+  encodeJPEG:encode,mode,onProgress:progress,yieldFn:wait
  });
  await verifyRasterVisual(blob,pages,mode);
  return blob;
@@ -3681,10 +3732,11 @@ async function exportPdf(){
  try{
   let blob;
   const containsVector=entries.some(e=>e.kind==='vector'&&!e.cropped);
+  if($('pdf-quality').value==='shadow'&&entries.some(e=>e.kind!=='raster'))note('Attenuazione ombre non applicata: conserva i PDF vettoriali o misti senza filtri.');
   // A4 always uses the same containing placement, including vector previews.
   // This is displayed as an image-based print copy, not a searchable original.
   if(!containsVector||exportLayout()==='a4'){
-   blob=await exportRasterOffline();
+   blob=await exportRasterOffline(entries,{enhance:$('pdf-quality').value==='shadow'&&!containsVector});
    if(containsVector)note('Impaginazione A4: le pagine PDF importate sono state inserite come immagini, quindi il loro testo non è selezionabile.');
   }else{
    try{
