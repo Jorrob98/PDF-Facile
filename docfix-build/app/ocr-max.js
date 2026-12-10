@@ -508,6 +508,35 @@ async function drain(){
   }
   return out;
  }
+ // A complete set of independently read, verified cards may be reordered
+ // only when all identifiers have a unique reciprocal front/back match.
+ // Never infer identity from photo order, or change a mixed/partial set.
+ function planVerifiedPairOrder(entries){
+  if(!Array.isArray(entries)||entries.length<2||entries.length>40||entries.length%2!==0)return null;
+  if(new Set(entries).size!==entries.length)return null;
+  const allowed=new Set(['cf','cie','licence','permit']);
+  if(Array.from(entries).some(e=>{
+   const r=e?.ocrResult,h=r?.documentHint;
+   return !e||e.kind!=='raster'||e.pageProtected||e.manualPending||e.geometryReview||e.orientationReview||
+    e.cropVerified!==true||e.ocrState!=='ready'||e.pairLabel||e.twoUp||e.threeUp||
+    !Number.isFinite(r?.confidence)||r.confidence<.90||r.confidence>1||
+    !allowed.has(h?.type)||!['fronte','retro'].includes(h?.side);
+  }))return null;
+  let pairs;
+  try{pairs=pairHints(entries);}catch{return null;}
+  if(pairs.size!==entries.length)return null;
+  const seen=new Set(),order=[];
+  for(let i=0;i<entries.length;i++){
+   if(seen.has(i))continue;
+   const j=pairs.get(i);
+   if(!Number.isInteger(j)||j<0||j>=entries.length||i===j||seen.has(j)||pairs.get(j)!==i)return null;
+   const a=entries[i].ocrResult.documentHint,b=entries[j].ocrResult.documentHint;
+   if(a.type!==b.type||a.side===b.side)return null;
+   order.push(...(a.side==='fronte'?[i,j]:[j,i]));seen.add(i);seen.add(j);
+  }
+  if(seen.size!==entries.length)return null;
+  return {order,changed:order.some((v,i)=>v!==i),pairs:order.length/2};
+ }
  function decorate(entries){
  const cards=Array.from(document.querySelectorAll('.page-card')),pairs=pairHints(entries);
  entries.forEach((e,i)=>{
@@ -611,5 +640,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
 })();
