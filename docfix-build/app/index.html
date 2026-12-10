@@ -3183,7 +3183,26 @@ function confirmPermitOrientation(entry,expected,replacement,angle){
  entry.orientationReview=false;entry.review=Boolean(entry.geometryReview||entry.qualityReview||entry.manualPending);
  entry.how+=' · Verso verificato dal testo del permesso';repaint();return true;
 }
-window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:()=>repaint(),isBusy:()=>busy||processing||exporting,confirmPermitOrientation});
+// Apply only a complete permutation from the local OCR evidence.
+ // Do not wait for OCR, change page count, override a manual order,
+ // or move anything while the editor or another operation is active.
+ function autoPairVerifiedCards(){
+  if(manuallyOrdered||busy||processing||exporting||emergencyExporting||
+     pending.length||failedSources.length||restoringPdfPlan||!$('editor').hidden)return false;
+  const snapshot=entries.slice();
+  let plan=null;
+  try{plan=window.DocFixOCRMax?.planVerifiedPairOrder?.(snapshot);}catch{return false;}
+  if(!plan?.changed||!Array.isArray(plan.order)||plan.order.length!==snapshot.length||
+     new Set(plan.order).size!==snapshot.length||
+     Array.from(plan.order).some(i=>!Number.isInteger(i)||i<0||i>=snapshot.length))return false;
+  if(snapshot.some((e,i)=>entries[i]!==e)||entries.length!==snapshot.length)return false;
+  entries=plan.order.map(i=>snapshot[i]);
+  lastPdfSize=null;
+  repaint();checkpointManualOrder();
+  status(plan.pairs+' coppie fronte/retro abbinate con OCR locale · ordine PDF aggiornato.');
+  return true;
+ }
+ window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:()=>repaint(),isBusy:()=>busy||processing||exporting,confirmPermitOrientation,onOcrComplete:autoPairVerifiedCards});
 // The *only* editing panel, hidden until someone explicitly requests it.
 let editIndex=-1,editRotation=0,editQuad=null,editSource=null;
 // Rotate a selection with the photo, preserving its four physical corners.
@@ -3717,6 +3736,7 @@ async function exportPdf(){
   status('Prima conferma i quattro bordi delle tessere segnalate, oppure conserva la pagina completa.');
   return;
  }
+ autoPairVerifiedCards();
  const incomplete=partialSet();
  if(incomplete)note('Set incompleto: il PDF conterrà solo le '+entries.length+' pagine disponibili. Non verrà indicato come completo.');
  // Never export a stale source order if the last recognition finished between UI events.
