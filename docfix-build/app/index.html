@@ -2408,34 +2408,97 @@ async function makeImageEntries(file,index,total=1,meta={}){
  await finishLandscapeEntries(results,meta.landscapeSession||null);
  return results;
 }
+// Recheck only disputed groups. Two independently observed regions must
+// converge, then each original-source perimeter must pass the stricter audit.
+// Keep all verified crops, even when another detector proposes extra regions.
+function verifyRecoveredGroup(original,group){
+ const scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor,cv=window.DocFixOpenCV;
+ if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>3||
+    Array.from(group).some(c=>!c?.agreement||c.independent!==true||c.matchedSides!==4||!scan.validQuad(c.quad)))return null;
+ let sample=null;
+ try{
+  sample=scan.resize(original,1100);
+  const rgba=sample.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sample.width,sample.height).data;
+  const verified=[];
+  for(const c of group){
+   const proof=window.DocFixQuadAudit?.inspectRGBA?.(rgba,sample.width,sample.height,c.quad,{format:'card'});
+   const q=proof?.quad,p=proof?.support;
+   if(proof?.verified!==true||p?.sidesOk!==4||!Array.isArray(p.coverage)||p.coverage.length!==4||
+      Array.from(p.coverage).some(v=>!Number.isFinite(v)||v<.83||v>1)||
+      !Number.isFinite(p.strength)||p.strength<32||!Number.isFinite(p.areaChange)||p.areaChange<.94||p.areaChange>1.10||
+      !scan.validQuad(q)||!vision.compatible(c.quad,q,original.width,original.height))return null;
+   // Do not tighten the proposal; retain its protective margin. Only accept
+   // physical edges contained inside a small outward extension of that ROI.
+   const padded=expandQuadSafe(c.quad,.012);
+   if(!scan.validQuad(padded)||!q.every(z=>padded.every((a,i)=>{
+    const b=padded[(i+1)%4];return (b.x-a.x)*(z.y-a.y)-(b.y-a.y)*(z.x-a.x)>=-1e-7;
+   })))return null;
+   verified.push({...c,quad:padded,physicallyVerified:true});
+  }
+  if(verified.some((a,i)=>verified.some((b,j)=>i!==j&&cv.overlap(a.quad,b.quad).contain>.005)))return null;
+  if(verified.length===2&&!window.DocFixPairProof?.geometry?.(original,verified)?.ok)return null;
+  return verified;
+ }catch{return null;}
+ finally{if(sample&&sample!==original)sample.width=sample.height=1;}
+}
 async function makeImageEntriesBase(file,index,total=1,meta={}){
  const entries=await makeImageEntriesPrimary(file,index,total,meta);
- const original=entries[0]?.original,mode=meta.documentMode||documentMode();
- if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected)||entries.length>=3||entries.every(e=>e.cropVerified===true))return entries;
- // Independent second attempt; keep successful crops and all export gates.
+ const original=entries[0]?.original,mode=meta.documentMode||documentMode(),scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor;
+ if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected||e.cropVerified===true)||entries.length>=3)return entries;
  let group=[];
  try{group=await window.DocFixOpenCV?.detectTextureGroups?.(original)||[];}catch(error){console.warn('DocFix: recupero regioni non disponibile',error);}
- if(group.length<=entries.length||group.length>3)return entries;
- // Refine separate regions only when independent group evidence agrees.
- // The legacy review-only proposal is retained if V2 abstains.
- const refined=await window.DocFixVisionSupervisor?.proposeGroup?.(original,group);
- if(refined?.length===group.length)group=refined;
- const proposals=[];
+ // If the texture detector misses a pale portrait card, ask the separate
+ // contour-pair detector, but require matching independent OpenCV contours.
+ if(group.length<2&&entries.length===1&&original.height>=original.width*1.12){
+  try{
+   const pair=window.DocFixPortraitPairRetry?.detect?.(original);
+   if(pair?.length===2&&window.DocFixPairProof?.geometry?.(original,pair)?.ok){
+    const contours=await window.DocFixOpenCV?.detect?.(original)||[];
+    if(vision?.matchGroups?.(contours,pair,original.width,original.height))group=pair;
+   }
+  }catch{}
+ }
+ if(group.length<2||group.length<entries.length||group.length>3)return entries;
+ const refined=await vision?.proposeGroup?.(original,group);
+ const agreed=refined?.length===group.length&&Array.from(refined).every(c=>c?.agreement===true);
+ if(agreed)group=refined;
+ const verified=agreed?verifyRecoveredGroup(original,group):null;
+ if(verified)group=verified;
+ // For same-count recovery, replace previews only if every old region
+ // matches one new region and every new physical perimeter is verified.
+ if(group.length===entries.length&&(!verified||!vision?.matchGroups?.(entries.map(e=>({quad:e.sourceQuad})),group,original.width,original.height)))return entries;
+ const proposals=[],owned=new Set(),protectedCanvases=new Set([original,...entries.map(e=>e.processed)]);
  try{
   for(let i=0;i<group.length;i++){
-   const c=group[i];if(!window.DocFixScanner.validQuad(c.quad))throw Error('Regione non valida');
-   const processed=window.DocFixScanner.process(original,{crop:true,quad:c.quad,rotation:0,filter:'original',strength:0},4200);
-   if(!processed||nearlyBlankCandidate(processed)){if(processed&&processed!==original)processed.width=processed.height=1;throw Error('Regione priva di dati');}
-   const quality=qualityAudit(processed,c.quad);
-   proposals.push({kind:'raster',original,processed,rotation:0,review:true,manualPending:true,cropVerified:false,
-    geometryReview:true,orientationReview:true,qualityReview:quality.review,qualityIssues:quality.issues,qualityMetrics:quality.metrics,
-    cropped:false,sourceQuad:c.quad,how:(c.agreement?'Visione V2: gruppo concordante':'Recupero da trama e inchiostro')+' · verifica il perimetro originale e il verso',
+   const c=group[i];if(!scan.validQuad(c.quad))throw Error('Regione non valida');
+   let processed=scan.process(original,{crop:true,quad:c.quad,rotation:0,filter:'original',strength:0},4200),rotation=0;
+   if(!processed||protectedCanvases.has(processed)||owned.has(processed))throw Error('Anteprima non indipendente');
+   owned.add(processed);
+   if(!processed.width||!processed.height||nearlyBlankCandidate(processed))throw Error('Regione priva di dati');
+   // The MRZ pattern can establish the readable direction without OCR.
+   const mrz=window.DocFixGroup2?.recognizeMRZOrientation?.(processed);
+   let oriented=mrz?.trustworthy===true&&[0,90,180,270].includes(mrz.angle);
+   if(oriented&&mrz.angle){
+    const rotated=rotate(processed,mrz.angle);
+    if(!rotated||protectedCanvases.has(rotated)||owned.has(rotated))throw Error('Rotazione non indipendente');
+    owned.add(rotated);processed=rotated;rotation=mrz.angle;
+   }else if(!oriented&&processed.height>processed.width*1.35){
+    // Normalize layout only; the bilingual reader still decides 0/180.
+    const rotated=rotate(processed,90);
+    if(!rotated||protectedCanvases.has(rotated)||owned.has(rotated))throw Error('Rotazione non indipendente');
+    owned.add(rotated);processed=rotated;rotation=90;
+   }
+   const quality=qualityAudit(processed,c.quad),physical=!!verified;
+   proposals.push({kind:'raster',original,processed,rotation,review:!physical||!oriented||quality.review,manualPending:!physical,cropVerified:physical,
+    geometryReview:!physical,orientationReview:!oriented,ocrOrientationState:oriented?'verified-mrz':null,qualityReview:quality.review,qualityIssues:quality.issues,qualityMetrics:quality.metrics,
+    cropped:physical,sourceQuad:c.quad,how:(physical?'Recupero: quattro bordi fisici concordanti':c.agreement?'Visione V3: gruppo concordante':'Recupero da trama e inchiostro')+(oriented?' · verso verificato MRZ':' · verifica il verso')+(physical?'':' · verifica i quattro angoli'),
     source:file.name,title:file.name+' · tessera '+(i+1),sourceIndex:index,loadBatch:meta.batchId??null,
     batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:i,splitCount:group.length,twoUp:group.length===2,threeUp:group.length===3,textureRecovery:true,visionGroupAgreement:c.agreement===true});
   }
-  for(const e of entries)if(e.processed&&e.processed!==original)e.processed.width=e.processed.height=1;
+  for(const c of protectedCanvases)if(c&&c!==original)c.width=c.height=1;
+  for(const c of owned)if(!proposals.some(e=>e.processed===c))c.width=c.height=1;
   return proposals;
- }catch(error){for(const e of proposals)if(e.processed!==original)e.processed.width=e.processed.height=1;return entries;}
+ }catch(error){for(const c of owned)c.width=c.height=1;return entries;}
 }
 async function makeImageEntriesPrimary(file,index,total=1,meta={}){
  const original=await imageCanvas(file,total);
