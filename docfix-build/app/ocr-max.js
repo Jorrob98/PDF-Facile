@@ -63,20 +63,6 @@ function upscale(source){
  if(maxSide*scale<1800)scale=Math.min(2.4,1800/maxSide);
  return makeCanvas(source,source.width*scale,source.height*scale);
 }
-function variants(source){
- // Do not leak partially constructed canvases if filtering fails mid-way.
- const owned=[];
- try{
-  const natural=upscale(source);owned.push(natural);
-  const contrast=makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.34) brightness(1.05)');
-  owned.push(contrast);
-  let bw=null;
-  try{bw=window.DocFixScanner?.process?.(natural,{crop:false,rotation:0,filter:'bw',strength:78},3000)||null}catch{}
-  if(!bw)bw=makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.8)');
-  if(bw!==natural&&bw!==contrast)owned.push(bw);
-  return {natural,contrast,bw};
- }catch(e){for(const c of owned){c.width=c.height=1;}throw e;}
-}
 function normalizeTokens(text){return String(text||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/[A-Z0-9]{2,}/g)||[]}
 function cfValid(cf){
  cf=String(cf||'').toUpperCase();if(!/^[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z]$/.test(cf))return false;
@@ -323,71 +309,40 @@ async function recognizeOne(w,canvas,psm){
    g.putImageData(image,0,0);return c;
   }catch(error){c.width=c.height=1;throw error;}
  }
- async function localMultiPass(source){
- const v=variants(source);
+ async function localMultiPass(source,current=()=>true){
+ const results=[];let natural=null;
+ const best=()=>results.sort((a,b)=>b.score-a.score)[0];
+ const needsRescue=()=>{const r=best();return !r||r.score<.79||r.confidence<80;};
  try{
- const w=await worker(),T=await loadTesseract();
- const P=T.PSM||{};
- const passes=[
-  ['natural',v.natural,P.SINGLE_BLOCK??'6'],
-  ['contrast',v.contrast,P.SPARSE_TEXT??'11'],
-  ['bw',v.bw,P.SINGLE_BLOCK??'6']
- ];
- const results=[];
- for(const [name,c,psm] of passes){
-  try{const r=await recognizeOne(w,c,psm);results.push({...r,name,score:localScore(r)});}catch(e){console.warn('OCR pass failed',name,e);}
-  await sleep(0);
- }
- results.sort((a,b)=>b.score-a.score);
- const first=results[0];
- if(!first||first.score<.79||first.confidence<80){
-  let rescue=null;
-  try{
-   rescue=illuminationRescue(v.natural);
-   const r=await recognizeOne(w,rescue,P.SPARSE_TEXT??'11');
-   results.push({...r,name:'illumination-rescue',score:localScore(r)});
-  }catch(e){console.warn('OCR illumination rescue failed',e);}
-  finally{if(rescue)rescue.width=rescue.height=1;}
-  // Keep the older high-contrast rescue available only if needed.
-  results.sort((a,b)=>b.score-a.score);
-  if(!results[0]||results[0].score<.79||results[0].confidence<80){
-   let last=null;
-   try{last=makeCanvas(v.natural,v.natural.width,v.natural.height,'grayscale(1) contrast(1.95) brightness(1.08)');
-    const r=await recognizeOne(w,last,P.SPARSE_TEXT??'11');results.push({...r,name:'rescue',score:localScore(r)});
-   }catch(e){console.warn('OCR rescue failed',e);}
-   finally{if(last)last.width=last.height=1;}
+  if(!current())return {best:{text:'',confidence:0,score:0,name:'none'},results};
+  natural=upscale(source);
+  const w=await worker(),T=await loadTesseract(),P=T.PSM||{};
+  async function pass(name,make,psm){
+   if(!current())return;
+   let c=null;
+   try{c=make();if(!c?.width||!c?.height)throw Error('Anteprima OCR non valida');
+    const r=await recognizeOne(w,c,psm);
+    if(current())results.push({...r,name,score:localScore(r)});
+   }catch(e){console.warn('OCR pass failed',name,e);}
+   finally{if(c&&c!==natural&&c!==source)c.width=c.height=1;}
+   await sleep(0);
   }
-  results.sort((a,b)=>b.score-a.score);
- }
- if(!results.length){void releaseWorkerNow();}
- return {best:results[0]||{text:'',confidence:0,score:0,name:'none'},results,variants:v};
- }catch(e){
-  // Worker startup/engine failures used to leak all three high-resolution
-  // OCR canvases, even before a result had been assigned to the caller.
-  for(const c of Object.values(v)){if(c?.width)c.width=c.height=1;}
-  void releaseWorkerNow();
-  throw e;
- }
-}
-async function canvasBase64(canvas,quality=.94){
- let c=canvas;
- try{
- // Keep JSON payload below Google Vision's 10 MB request limit.
- if(Math.max(c.width,c.height)>2800){
-  const scale=2800/Math.max(c.width,c.height);c=makeCanvas(c,c.width*scale,c.height*scale);
- }
- for(const q of [quality,.90,.84]){
-  const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Immagine OCR non esportabile')),'image/jpeg',q));
-  if(blob.size<=6.8*1024*1024){
-   const bytes=new Uint8Array(await blob.arrayBuffer());let bin='';const step=0x8000;
-   for(let i=0;i<bytes.length;i+=step)bin+=String.fromCharCode(...bytes.subarray(i,i+step));
-   return btoa(bin);
+  await pass('natural',()=>natural,P.SINGLE_BLOCK??'6');
+  await pass('contrast',()=>makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.34) brightness(1.05)'),P.SPARSE_TEXT??'11');
+  await pass('bw',()=>{
+   let c=null;try{c=window.DocFixScanner?.process?.(natural,{crop:false,rotation:0,filter:'bw',strength:78},3000)||null}catch{}
+   return c||makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.8)');
+  },P.SINGLE_BLOCK??'6');
+  if(current()&&needsRescue()){
+   await pass('illumination-rescue',()=>illuminationRescue(natural),P.SPARSE_TEXT??'11');
+   if(current()&&needsRescue())await pass('rescue',()=>makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.95) brightness(1.08)'),P.SPARSE_TEXT??'11');
   }
- }
- throw Error('Immagine OCR troppo grande');
- }finally{if(c!==canvas)c.width=c.height=1;}
+  if(!results.length&&current())void releaseWorkerNow();
+  return {best:best()||{text:'',confidence:0,score:0,name:'none'},results};
+ }catch(e){void releaseWorkerNow();throw e;}
+ finally{if(natural&&natural!==source)natural.width=natural.height=1;}
 }
-function providerLabel(p){return p==='google'?'Google Vision':p==='google-rescue'?'Google Vision · rescue':p==='azure'?'Azure Read':p==='azure-id'?'Azure ID Document':p==='tesseract'?'Tesseract IT+EN':p==='pdf-text'?'Testo PDF originale':String(p||'OCR')}
+ function providerLabel(p){return p==='google'?'Google Vision':p==='google-rescue'?'Google Vision · rescue':p==='azure'?'Azure Read':p==='azure-id'?'Azure ID Document':p==='tesseract'?'Tesseract IT+EN':p==='pdf-text'?'Testo PDF originale':String(p||'OCR')}
 async function getCloudStatus(){
  if(!window.DocFixOCRCloud)return {google:{configured:false},azure:{configured:false},secureStorage:false};
  const r=await window.DocFixOCRCloud.status();cloudStatus=r;return r;
@@ -409,29 +364,13 @@ async function analyzeEntry(entry,force=false){
  const current=()=>host()?.indexOf?.(entry)>=0&&(entry.ocrRevision||0)===revision;
  let local=null;
  try{
-  local=await localMultiPass(entry.processed);
+  local=await localMultiPass(entry.processed,current);
+  if(!current())return;
   const permit=await probePermit(entry,local,current);
-  // 1.9.67 is offline-only for document processing: retained cloud keys
-  // are not used automatically, even if configured by an older version.
-  const st={google:{configured:false},azure:{configured:false}};
+  // Local-only processing. No image serialization or cloud IPC.
   if(!current())return;
-  let final={provider:'tesseract',text:local.best.text,confidence:clamp(local.best.confidence/100,0,1),score:local.best.score,signals:signals(local.best.text)};
-  let candidates=[final],errors=[];
-  if((st.google?.configured||st.azure?.configured)&&window.DocFixOCRCloud){
-   const imageBase64=await canvasBase64(local.variants.natural,.95);
-   const altImageBase64=await canvasBase64(local.variants.bw,.93);
-   const shape=Math.max(entry.processed.width,entry.processed.height)/Math.max(1,Math.min(entry.processed.width,entry.processed.height));
-   const cloud=await window.DocFixOCRCloud.recognize({
-    imageBase64,altImageBase64,identityLikely:shape>=1.45&&shape<=1.90,
-    local:{text:local.best.text,confidence:clamp(local.best.confidence/100,0,1)}
-   });
-   if(cloud?.candidates?.length)candidates=cloud.candidates;
-   if(cloud?.best)final=cloud.best;
-   if(cloud?.rescuedSignals)final={...final,signals:cloud.rescuedSignals};
-   final={...final,structuredFields:cloud?.structuredFields||[]};
-   errors=cloud?.errors||[];
-  }
-  if(!current())return;
+  const final={provider:'tesseract',text:local.best.text,confidence:clamp(local.best.confidence/100,0,1),score:local.best.score,signals:signals(local.best.text)};
+  const candidates=[final],errors=[];
   entry.ocrResult={
    text:String(final.text||'').trim(),
    confidence:clamp(Number(final.confidence)||0,0,1),
@@ -448,7 +387,6 @@ async function analyzeEntry(entry,force=false){
  }catch(e){
   console.error('OCR MAX',e);if(current()){entry.ocrState='bad';entry.ocrError=String(e?.message||e);}
  }finally{
-  for(const c of Object.values(local?.variants||{})){try{c.width=c.height=1}catch{}}
   if(host()?.indexOf?.(entry)>=0&&(entry.ocrRevision||0)!==revision&&entry.ocrState==='working')entry.ocrState='queued';
   repaint();
  }
