@@ -309,7 +309,62 @@ async function recognizeOne(w,canvas,psm){
    g.putImageData(image,0,0);return c;
   }catch(error){c.width=c.height=1;throw error;}
  }
- async function localMultiPass(source,current=()=>true){
+ /* OCR-only alternate for coherent dark bands and directional shadows.
+   Independent brightness evidence in >=3 of 4 sections. No inpainting,
+   no change to document canvas, crop, or exported PDF. */
+function directionalLightRGBA(d,w,h){
+ if(!d||!Number.isInteger(w)||!Number.isInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4)return null;
+ const clamp=(v,l,u)=>Math.max(l,Math.min(u,v));
+ const percentile=(a,p)=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.floor((s.length-1)*p)];};
+ function axis(vertical){
+  const n=vertical?h:w,across=vertical?w:h,bands=Math.ceil(n/16),levels=Array.from({length:bands},()=>[]);
+  const hist=new Uint32Array(32);
+  for(let b=0;b<bands;b++)for(let q=0;q<4;q++){
+   hist.fill(0);let samples=0;
+   for(let v=Math.floor(b*n/bands);v<Math.floor((b+1)*n/bands);v+=3)
+    for(let u=Math.floor(q*across/4);u<Math.floor((q+1)*across/4);u+=4){
+     const i=(vertical?v*w+u:u*w+v)*4,l=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+     hist[Math.min(31,l>>3)]++;samples++;
+    }
+   let total=0,k=0;for(;k<31;k++){total+=hist[k];if(total>=samples*.8)break;}
+   levels[b].push(k*8+4);
+  }
+  // Reference is the upper-middle background, not the brightest glare.
+  const refs=[0,1,2,3].map(q=>percentile(levels.map(v=>v[q]),.6));
+  if(refs.some(v=>v<112))return null;
+  let changed=0,score=0;
+  const gains=levels.map(row=>{
+   const ratios=row.map((v,q)=>refs[q]/Math.max(72,v)).sort((a,b)=>a-b);
+   if(ratios[1]<1.13)return 1;
+   const gain=clamp(ratios[1],1,1.65);changed++;score+=gain-1;return gain;
+  });
+  if(changed<2||changed>bands*.6)return null;
+  return {vertical,gains,score:score/bands};
+ }
+ const axes=[axis(true),axis(false)].filter(Boolean).sort((a,b)=>b.score-a.score);
+ if(!axes.length)return null;
+ const a=axes[0],n=a.vertical?h:w,weights=new Float32Array(n);
+ for(let t=0;t<n;t++){
+  const f=clamp((t+.5)*a.gains.length/n-.5,0,a.gains.length-1),k=Math.floor(f),p=f-k;
+  weights[t]=a.gains[k]*(1-p)+a.gains[Math.min(a.gains.length-1,k+1)]*p;
+ }
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4,gain=weights[a.vertical?y:x],v=Math.min(255,Math.round((.299*d[i]+.587*d[i+1]+.114*d[i+2])*gain));
+  d[i]=d[i+1]=d[i+2]=v;
+ }
+ return {axis:a.vertical?'rows':'columns',score:a.score};
+}
+function directionalRescue(source){
+ const scale=Math.min(1,2400/Math.max(source.width,source.height));
+ const c=makeCanvas(source,source.width*scale,source.height*scale);
+ let keep=false;
+ try{
+  const g=c.getContext('2d',{willReadFrequently:true}),img=g.getImageData(0,0,c.width,c.height);
+  if(!directionalLightRGBA(img.data,c.width,c.height))return null;
+  g.putImageData(img,0,0);keep=true;return c;
+ }finally{if(!keep&&c!==source)c.width=c.height=1;}
+}
+async function localMultiPass(source,current=()=>true){
  const results=[];let natural=null;
  const best=()=>results.sort((a,b)=>b.score-a.score)[0];
  const needsRescue=()=>{const r=best();return !r||r.score<.79||r.confidence<80;};
@@ -320,7 +375,7 @@ async function recognizeOne(w,canvas,psm){
   async function pass(name,make,psm){
    if(!current())return;
    let c=null;
-   try{c=make();if(!c?.width||!c?.height)throw Error('Anteprima OCR non valida');
+   try{c=make();if(!c)return;if(!c.width||!c.height)throw Error('Anteprima OCR non valida');
     const r=await recognizeOne(w,c,psm);
     if(current())results.push({...r,name,score:localScore(r)});
    }catch(e){console.warn('OCR pass failed',name,e);}
@@ -336,6 +391,7 @@ async function recognizeOne(w,canvas,psm){
   if(current()&&needsRescue()){
    await pass('illumination-rescue',()=>illuminationRescue(natural),P.SPARSE_TEXT??'11');
    if(current()&&needsRescue())await pass('rescue',()=>makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.95) brightness(1.08)'),P.SPARSE_TEXT??'11');
+   if(current()&&needsRescue())await pass('directional-rescue',()=>directionalRescue(natural),P.SPARSE_TEXT??'11');
   }
   if(!results.length&&current())void releaseWorkerNow();
   return {best:best()||{text:'',confidence:0,score:0,name:'none'},results};
