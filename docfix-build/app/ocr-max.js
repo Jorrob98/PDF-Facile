@@ -439,6 +439,7 @@ async function analyzeEntry(entry,force=false){
    permitIdentifier:permit?.identifier||null,
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
+  entry.ocrResult.pairingEvidence=pairingEvidence(local.results,entry.ocrResult.documentHint,entry.ocrResult.permitIdentifier);
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
  }catch(e){
   console.error('OCR MAX',e);if(current()){entry.ocrState='bad';entry.ocrError=String(e?.message||e);}
@@ -477,6 +478,7 @@ async function drain(){
  }finally{
   running=false;scheduleWorkerRelease();
   if(queue.length)void drain();
+  else try{host()?.onOcrComplete?.();}catch(error){console.warn('DocFix: ordine OCR non applicato',error);}
  }
 }
 
@@ -511,6 +513,30 @@ async function drain(){
  // A complete set of independently read, verified cards may be reordered
  // only when all identifiers have a unique reciprocal front/back match.
  // Never infer identity from photo order, or change a mixed/partial set.
+ // Two different local preprocessing passes must agree on document type,
+ // side and exact identifier. A weak field label alone is not enough.
+ function pairingEvidence(results,hint,permitIdentifier=null){
+  if(!hint||!['fronte','retro'].includes(hint.side))return null;
+  if(hint.type==='permit')return /^[A-Z][0-9]{8}$/.test(permitIdentifier||'')?permitIdentifier:null;
+  if(!['cf','cie','licence'].includes(hint.type))return null;
+  const votes=new Map(),observed=new Set();
+  for(const p of results||[]){
+   if(!p?.name||!Number.isFinite(p.confidence)||p.confidence<85)continue;
+   const h=classifyDocument(p.text,p.confidence/100);
+   if(h.type!==hint.type||h.side!==hint.side)continue;
+   const ids=hint.type==='cf'?signals(p.text).cfs:labeledFields(p.text)
+    .filter(f=>f.name==='Numero documento').map(f=>String(f.value).toUpperCase().replace(/\s+/g,''))
+    .filter(v=>/^[A-Z0-9]{7,16}$/.test(v)&&/[0-9]/.test(v));
+   const unique=[...new Set(ids)];
+   if(unique.length>1)return null;
+   if(unique.length!==1)continue;
+   const id=unique[0];observed.add(id);
+   if(!votes.has(id))votes.set(id,new Set());
+   votes.get(id).add(p.name);
+  }
+  if(observed.size!==1)return null;
+  const id=[...observed][0];return votes.get(id).size>=2?id:null;
+ }
  function planVerifiedPairOrder(entries){
   if(!Array.isArray(entries)||entries.length<2||entries.length>40||entries.length%2!==0)return null;
   if(new Set(entries).size!==entries.length)return null;
@@ -520,7 +546,7 @@ async function drain(){
    return !e||e.kind!=='raster'||e.pageProtected||e.manualPending||e.geometryReview||e.orientationReview||
     e.cropVerified!==true||e.ocrState!=='ready'||e.pairLabel||e.twoUp||e.threeUp||
     !Number.isFinite(r?.confidence)||r.confidence<.90||r.confidence>1||
-    !allowed.has(h?.type)||!['fronte','retro'].includes(h?.side);
+    !allowed.has(h?.type)||!['fronte','retro'].includes(h?.side)||typeof r.pairingEvidence!=='string'||!r.pairingEvidence;
   }))return null;
   let pairs;
   try{pairs=pairHints(entries);}catch{return null;}
@@ -531,7 +557,7 @@ async function drain(){
    const j=pairs.get(i);
    if(!Number.isInteger(j)||j<0||j>=entries.length||i===j||seen.has(j)||pairs.get(j)!==i)return null;
    const a=entries[i].ocrResult.documentHint,b=entries[j].ocrResult.documentHint;
-   if(a.type!==b.type||a.side===b.side)return null;
+   if(a.type!==b.type||a.side===b.side||entries[i].ocrResult.pairingEvidence!==entries[j].ocrResult.pairingEvidence)return null;
    order.push(...(a.side==='fronte'?[i,j]:[j,i]));seen.add(i);seen.add(j);
   }
   if(seen.size!==entries.length)return null;
@@ -640,5 +666,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,pairingEvidence,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
 })();
