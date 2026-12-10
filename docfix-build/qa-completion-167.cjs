@@ -27,7 +27,12 @@ for(const [text,confidence,type,side] of fixtures){
  const r=classify(text,confidence);
  assert.equal(r.type,type);assert.equal(r.side,side);
 }
-assert.ok(src.includes('const st={google:{configured:false},azure:{configured:false}};'),'automatic OCR must stay local');
+const readStart=src.indexOf('async function analyzeEntry('),readEnd=src.indexOf('function enqueue(',readStart);
+assert.ok(readStart>=0&&readEnd>readStart);
+const automatic=src.slice(readStart,readEnd);
+assert.ok(automatic.includes('localMultiPass(entry.processed,current)'),'automatic OCR must use local engine');
+assert.ok(!/DocFixOCRCloud\s*\.|canvasBase64\s*\(|\bfetch\s*\(/.test(automatic),'automatic OCR must not serialize or transmit images');
+assert.ok(!/DocFixOCRCloud\s*\.\s*recognize\s*\(/.test(src),'renderer must not call cloud OCR');
 const html=read('index.html');
 assert.ok(html.includes('sourcePageIndex:i-1'),'distinct PDF page identity');
 assert.ok(html.includes('const sourceKey=e.original;'),'deduplicate only same original canvas');
