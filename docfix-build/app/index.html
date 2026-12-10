@@ -1205,10 +1205,10 @@ function textLines(c){/* Orientation heuristic: only 90/270 distinction. Never g
 // Optical page orientation is genuinely different from merely checking portrait/landscape.
 // OSD is optional, runs on the user's device, and never uploads images. When offline or
 // when the result is uncertain, we show a review warning rather than guessing 180 degrees.
-let tesseractPromise=null,osdUnavailable=false;
+let tesseractPromise=null,osdUnavailable=false,osdCooldownUntil=0;
 const deadline=(promise,ms)=>{let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Tempo massimo di riconoscimento superato')),ms)})]).finally(()=>clearTimeout(timer));};
 async function osdWorker(){
- if(osdUnavailable)throw Error('Riconoscimento orientamento locale non disponibile');
+ if(osdUnavailable||Date.now()<osdCooldownUntil)throw Error('Riconoscimento orientamento locale non disponibile');
  if(!tesseractPromise)tesseractPromise=deadline((async()=>{
   if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
   const localUrl=p=>new URL(p,document.baseURI).href;
@@ -1218,16 +1218,24 @@ async function osdWorker(){
  })(),7000).catch(e=>{osdUnavailable=true;throw e});
  return tesseractPromise;
 }
+async function retireTimedOutOsd(worker,error){
+ if(!worker||String(error?.message||error)!=='Tempo massimo di riconoscimento superato')return;
+ tesseractPromise=null;osdCooldownUntil=Date.now()+20000;
+ try{await deadline(worker.terminate(),1500);}catch{}
+}
 async function inferTextOrientation(source){
- // Short ID fields, blank pages and graphics cannot be reliably oriented by OSD.
- if(Math.min(source.width,source.height)<320)return {angle:0,review:true,trustworthy:false};
+ const unknown={angle:0,review:true,trustworthy:false};
+ if(Math.min(source.width,source.height)<320)return unknown;
+ let worker=null,small=null;
  try{
-  const worker=await Promise.race([osdWorker(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Motore OCR troppo lento')),6500))]);const small=window.DocFixScanner.resize(source,1350);
-  const result=await Promise.race([worker.detect(small),new Promise((_,reject)=>setTimeout(()=>reject(Error('Orientamento non determinato')),4500))]);
-  const data=result?.data||{};const conf=Number(data.orientation_confidence)||0;const angle=((360-(Math.round(Number(data.orientation_degrees)||0)/90)*90)%360+360)%360;
-  if(conf>=15&&[0,90,180,270].includes(angle))return {angle,review:false,trustworthy:true};
-  return {angle:0,review:true,trustworthy:false};
- }catch(_){return {angle:0,review:true,trustworthy:false}}
+  worker=await osdWorker();
+  small=window.DocFixScanner.resize(source,1350);
+  const result=await deadline(worker.detect(small),4500);
+  const data=result?.data||{},conf=Number(data.orientation_confidence),degrees=Number(data.orientation_degrees);
+  if(data.orientation_degrees==null||data.orientation_degrees===''||!Number.isFinite(conf)||conf<15||![0,90,180,270].includes(degrees))return unknown;
+  return {angle:(360-degrees)%360,review:false,trustworthy:true};
+ }catch(error){await retireTimedOutOsd(worker,error);return unknown;}
+ finally{if(small&&small!==source)small.width=small.height=1;}
 }
 
 /* V49.1: Remove the last slivers of patterned desk that can remain around
@@ -2299,8 +2307,10 @@ function probableMobileScreenshot(original){
 }
 async function readCardFinishText(c,psm){
  const w=await osdWorker();
- const r=await deadline((async()=>{await w.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return w.recognize(c)})(),7000);
- return {text:String(r?.data?.text||''),confidence:Number(r?.data?.confidence)||0};
+ try{
+  const r=await deadline((async()=>{await w.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300'});return w.recognize(c)})(),7000);
+  return {text:String(r?.data?.text||''),confidence:Number(r?.data?.confidence)||0};
+ }catch(error){await retireTimedOutOsd(w,error);throw error;}
 }
 // Separate bilingual worker for the new landscape probe: do not change the
 // existing English portrait worker or interfere with the background OCR queue.
