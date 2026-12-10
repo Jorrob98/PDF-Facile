@@ -723,12 +723,12 @@ function perspective(source,quad,limit=4200,targetAspect=null){if(!validQuad(qua
  // Do not blur a straight document: native-pixel rectangle instead of perspective resampling.
  const axis=Math.max(Math.abs(src[0].y-src[1].y),Math.abs(src[2].y-src[3].y),Math.abs(src[0].x-src[3].x),Math.abs(src[1].x-src[2].x));
  if(axis<.75 && s===1 && !targetAspect){
-  const x=Math.max(0,Math.ceil(Math.min(src[0].x,src[3].x))),y=Math.max(0,Math.ceil(Math.min(src[0].y,src[1].y)));
-  const right=Math.min(source.width,Math.floor(Math.max(src[1].x,src[2].x))+1),bottom=Math.min(source.height,Math.floor(Math.max(src[2].y,src[3].y))+1);
+  const x=Math.max(0,Math.floor(Math.min(src[0].x,src[3].x))),y=Math.max(0,Math.floor(Math.min(src[0].y,src[1].y)));
+  const right=Math.min(source.width,Math.ceil(Math.max(src[1].x,src[2].x))+1),bottom=Math.min(source.height,Math.ceil(Math.max(src[2].y,src[3].y))+1);
   if(right>x+35&&bottom>y+35){const out=document.createElement('canvas');out.width=right-x;out.height=bottom-y;const g=out.getContext('2d',{willReadFrequently:true});g.putImageData(source.getContext('2d',{willReadFrequently:true}).getImageData(x,y,out.width,out.height),0,0);return out}
  }
  const dst=[{x:0,y:0},{x:w-1,y:0},{x:w-1,y:h-1},{x:0,y:h-1}],H=getMatrix(src,dst),[a,b,c,d,e,f,g,k]=H,from=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height).data,to=document.createElement('canvas');to.width=w;to.height=h;const ctx=to.getContext('2d',{willReadFrequently:true}),image=ctx.createImageData(w,h),out=image.data,W=source.width,Ht=source.height;
- for(let y=0;y<h;y++){for(let x=0;x<w;x++){const v=g*x+k*y+1,sx=(a*x+b*y+c)/v,sy=(d*x+e*y+f)/v,j=(y*w+x)*4;if(!Number.isFinite(sx)||sx<0||sx>=W-1||sy<0||sy>=Ht-1){out[j]=out[j+1]=out[j+2]=out[j+3]=255;continue}let ix=sx|0,iy=sy|0,rx=sx-ix,ry=sy-iy,i=(iy*W+ix)*4,row=W*4;for(let ch=0;ch<3;ch++)out[j+ch]=from[i+ch]*(1-rx)*(1-ry)+from[i+4+ch]*rx*(1-ry)+from[i+row+ch]*(1-rx)*ry+from[i+row+4+ch]*rx*ry;out[j+3]=255}}ctx.putImageData(image,0,0);return to}
+ for(let y=0;y<h;y++){for(let x=0;x<w;x++){const v=g*x+k*y+1,sx=(a*x+b*y+c)/v,sy=(d*x+e*y+f)/v,j=(y*w+x)*4;if(!Number.isFinite(sx)||!Number.isFinite(sy)||sx<-.00001||sx>W-1+.00001||sy<-.00001||sy>Ht-1+.00001){out[j]=out[j+1]=out[j+2]=out[j+3]=255;continue}const px=Math.max(0,Math.min(W-1,sx)),py=Math.max(0,Math.min(Ht-1,sy));let ix=Math.floor(px),iy=Math.floor(py),rx=px-ix,ry=py-iy,i=(iy*W+ix)*4,dx=ix<W-1?4:0,dy=iy<Ht-1?W*4:0;for(let ch=0;ch<3;ch++)out[j+ch]=from[i+ch]*(1-rx)*(1-ry)+from[i+dx+ch]*rx*(1-ry)+from[i+dy+ch]*(1-rx)*ry+from[i+dy+dx+ch]*rx*ry;out[j+3]=255}}ctx.putImageData(image,0,0);return to}
 /* V7: document illumination model. Estimate local paper brightness on a
    downscaled image using per-cell high percentiles, then interpolate a smooth
    lighting field. Avoid sharpening halos and preserve dark strokes. */
