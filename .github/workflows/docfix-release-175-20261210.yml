@@ -1,0 +1,95 @@
+name: DocFix 1.9.75 - publish exact tested candidate
+on:
+  push:
+    branches: [docfix-release-175-20261210]
+    paths: ['.github/workflows/docfix-release-175-20261210.yml']
+concurrency:
+  group: docfix-175-publish
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: '48595227951'
+      TESTED_SHA: 'b30c15a0eab872a7c53eaa872bb72ab248b844c7'
+      ARTIFACT_ID: '16429807777'
+      ARTIFACT_DIGEST: 'sha256:dbb17abf28c34e2328542720242bd7db945ad49e4df99f844b24a0c7596a0cfb'
+    steps:
+      - name: Confirm exact successful Windows run and artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' run.json
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg digest "$ARTIFACT_DIGEST" --argjson run "$RUN_ID" '.expired==false and .digest==$digest and .workflow_run.id==$run and .name=="docfix-175-windows-candidate"' artifact.json
+          test "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" = v1.9.74
+          if gh release view v1.9.75 --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"; exit 1
+          fi
+          mkdir -p candidate delivery
+          gh run download "$RUN_ID" --repo "$REPO" --name docfix-175-windows-candidate --dir candidate
+      - name: Verify the exact binaries and existing checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, shutil, json
+          source=Path('candidate')
+          expected={
+            'DocFix_Setup_1.9.75.exe':'c64509559b019ce6f3614e8b5b54edb26f03b8c22f7901777005c6d19074673a',
+            'DocFix_Aggiornamento_1.9.exe':'c397bd13a0e45fcaa9f48a4587ac1899d2e0b47d67dce3088f87b17e94aa9b2e',
+            'DocFix_Ripristina_Precedente.exe':'a666b6382871f19845a42e9e14a87d30a7a83ff37d146a1a8f2f12f021623a04'
+          }
+          def locate(name):
+              matches=list(source.rglob(name))
+              assert len(matches)==1, (name,len(matches))
+              return matches[0]
+          for name, digest in expected.items():
+              exe=locate(name)
+              assert hashlib.file_digest(exe.open('rb'),'sha256').hexdigest()==digest, name
+              checksum=locate(name.removesuffix('.exe')+'.sha256')
+              fields=checksum.read_text(encoding='ascii').split()
+              assert fields==[digest,name], (name,fields)
+              shutil.copyfile(exe,Path('delivery')/name)
+              shutil.copyfile(checksum,Path('delivery')/checksum.name)
+          evidence=locate('windows-signature-evidence.json')
+          results=json.loads(evidence.read_text(encoding='utf-8-sig'))
+          assert len(results)==4
+          for name,digest in expected.items():
+              assert any(x['sha256']==digest and x['signature']=='NotSigned' for x in results), name
+          shutil.copyfile(evidence,Path('delivery')/evidence.name)
+          print('Exact tested Windows binaries verified; Authenticode NotSigned, explicitly disclosed.')
+          PY
+      - name: Stage and verify complete release, then activate in-app updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          DocFix Desktop 1.9.75 — aggiornamento stabile autorizzato.
+          
+          - Opzione facoltativa di attenuazione lieve delle ombre nella copia PDF fotografica; originali e PDF vettoriali esclusi.
+          - Rilascio anticipato delle immagini temporanee di ritaglio, rotazione e riduzione.
+          - Conservati supervisore V3, correzione prospettica, OCR offline e recupero della versione precedente.
+          - Compilazione, installazione, aggiornamento da 1.9.74, riavvio e ripristino superati nel run 48595227951.
+          - Collaudo su fotografie reali e consumo RAM effettivo ancora da misurare.
+          - Eseguibili non firmati Authenticode; verifica SHA-256 obbligatoria. Non disattivare le protezioni di Windows.
+          - Download live dall'app non ancora collaudato. Nessuna release precedente eliminata.
+          NOTES
+          gh release create v1.9.75 delivery/* --repo "$REPO" --target "$TESTED_SHA" --title "DocFix Desktop 1.9.75" --notes-file notes.md --draft
+          gh release view v1.9.75 --repo "$REPO" --json isDraft,assets > staged.json
+          jq -e '.isDraft and (.assets | length == 7) and ([.assets[].name]|sort)==(["DocFix_Setup_1.9.75.exe","DocFix_Setup_1.9.75.sha256","DocFix_Aggiornamento_1.9.exe","DocFix_Aggiornamento_1.9.sha256","DocFix_Ripristina_Precedente.exe","DocFix_Ripristina_Precedente.sha256","windows-signature-evidence.json"]|sort)' staged.json
+          mkdir -p staged
+          gh release download v1.9.75 --repo "$REPO" --dir staged --pattern '*'
+          for f in delivery/*; do cmp "$f" "staged/$(basename "$f")"; done
+          gh release edit v1.9.75 --repo "$REPO" --draft=false --prerelease=false --latest
+          gh api "repos/$REPO/releases/latest" > latest.json
+          jq -e '.tag_name=="v1.9.75" and .draft==false and .prerelease==false and (.assets|length==7)' latest.json
+          echo DOCFIX_175_PUBLISHED_AND_LATEST
