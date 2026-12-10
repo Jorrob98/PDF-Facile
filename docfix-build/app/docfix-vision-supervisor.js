@@ -9,16 +9,27 @@
  const polygon=(a,b)=>window.DocFixOpenCV?.overlap?.(a,b)||{iou:0,contain:0};
  const dist=(a,b,w,h)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
  const shortest=(q,w,h)=>Math.min(...q.map((p,i)=>dist(p,q[(i+1)%4],w,h)));
- const safe=q=>Array.isArray(q)&&q.length===4&&q.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=.006&&p.x<=.994&&p.y>=.006&&p.y<=.994);
+ function safe(q){
+  if(!Array.isArray(q)||q.length!==4||!Array.from(q).every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=.006&&p.x<=.994&&p.y>=.006&&p.y<=.994))return false;
+  // Overlap requires a consistently wound convex quadrilateral.
+  return q.every((p,i)=>{const a=q[(i+1)%4],b=q[(i+2)%4];return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x)>1e-7;});
+ }
+ const validSize=(w,h)=>Number.isFinite(w)&&Number.isFinite(h)&&w>=65&&h>=65;
+ function cyclicAlign(q,reference,w,h){
+  let best=null,score=Infinity;
+  for(let i=0;i<4;i++){const p=q.slice(i).concat(q.slice(0,i)),cost=p.reduce((s,z,j)=>s+dist(z,reference[j],w,h)**2,0);
+   if(cost<score){best=p;score=cost;}}
+  return best;
+ }
  function compatible(a,b,w,h){
-  if(!safe(a)||!safe(b)||shortest(a,w,h)<65||shortest(b,w,h)<65)return false;
+  if(!validSize(w,h)||!safe(a)||!safe(b)||shortest(a,w,h)<65||shortest(b,w,h)<65)return false;
   const ratio=area(b)/area(a);
   return ratio>=.78&&ratio<=1.26&&polygon(a,b).iou>=.76;
  }
  function strong(a){
   return a?.verified===true&&safe(a.quad)&&a.support?.sidesOk===4&&
    Array.isArray(a.support.coverage)&&a.support.coverage.length===4&&
-   a.support.coverage.every(n=>Number.isFinite(n)&&n>=.74)&&a.support.strength>=28;
+   Array.from(a.support.coverage).every(n=>Number.isFinite(n)&&n>=.74&&n<=1)&&Number.isFinite(a.support.strength)&&a.support.strength>=28;
  }
  // Pure decision: two independent seeds must converge to the same external
  // quadrilateral. Confidence is not an approval criterion.
@@ -27,10 +38,11 @@
   if(!compatible(rough,a.quad,w,h)||!compatible(neural,b.quad,w,h))return null;
   const short=Math.min(shortest(a.quad,w,h),shortest(b.quad,w,h));
   const tolerance=Math.max(2.5,Math.min(11,short*.018));
-  if(polygon(a.quad,b.quad).iou<.91||
-   Math.max(...a.quad.map((p,i)=>dist(p,b.quad[i],w,h)))>tolerance)return null;
+  const aligned=cyclicAlign(b.quad,a.quad,w,h);
+  if(polygon(a.quad,aligned).iou<.91||
+   Math.max(...a.quad.map((p,i)=>dist(p,aligned[i],w,h)))>tolerance)return null;
   const score=x=>Math.min(...x.support.coverage)*100+x.support.strength*.15;
-  const selected=score(a)>=score(b)?a.quad:b.quad;
+  const selected=score(a)>=score(b)?a.quad:aligned;
   // Small outward pixel margin; never manufacture content beyond the frame.
   const c=selected.reduce((s,p)=>({x:s.x+p.x/4,y:s.y+p.y/4}),{x:0,y:0});
   const f=1+Math.min(.012,2/short);
@@ -70,7 +82,7 @@
   return best;
  }
  async function propose(source,rough=null,{format='card',allowProvisionalFallback=false}={}){
-  if(format!=='card'||!source?.width||!source?.height)return null;
+  if(format!=='card'||!validSize(source?.width,source?.height))return null;
   try{
    const originalSeed=rough?order(rough):null;
    if(rough&&!safe(originalSeed)&&!allowProvisionalFallback)return null;
@@ -102,8 +114,8 @@
  // predicting one quadrilateral is run separately for each bounded ROI;
  // this is not a trained multi-instance segmentation model.
  function matchGroups(a,b,w,h){
-  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||a.length<2||a.length>4)return null;
-  if(a.some(x=>!safe(x?.quad))||b.some(x=>!safe(x?.quad)))return null;
+  if(!validSize(w,h)||!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||a.length<2||a.length>4)return null;
+  if(Array.from(a).some(x=>!safe(x?.quad))||Array.from(b).some(x=>!safe(x?.quad)))return null;
   const disjoint=g=>g.every((x,i)=>g.every((y,j)=>i===j||polygon(x.quad,y.quad).contain<=.025));
   if(!disjoint(a)||!disjoint(b))return null;
   const chosen=a.map(x=>b.map((y,i)=>({i,score:polygon(x.quad,y.quad).iou})).sort((u,v)=>v.score-u.score)[0]);
@@ -132,7 +144,7 @@
   }finally{c.width=c.height=1;}
  }
  async function proposeGroup(source,regions){
-  if(!source?.width||!source?.height||!Array.isArray(regions)||regions.length<2||regions.length>4)return null;
+  if(!validSize(source?.width,source?.height)||!Array.isArray(regions)||regions.length<2||regions.length>4||Array.from(regions).some(r=>!safe(r?.quad)))return null;
   try{
    // OpenCV independently observes outer contours, region engine uses
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
@@ -157,5 +169,5 @@
    return result.sort((a,b)=>Math.abs(a.quad[0].y-b.quad[0].y)>.12?a.quad[0].y-b.quad[0].y:a.quad[0].x-b.quad[0].x);
   }catch{return null;}
  }
- window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,matchGroups,proposeGroup,version:'vision-v2-offline'});
+ window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,matchGroups,proposeGroup,version:'vision-v3-offline'});
 })();
