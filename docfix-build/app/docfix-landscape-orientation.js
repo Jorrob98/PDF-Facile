@@ -85,8 +85,13 @@
   if(!next||next.width!==before.width||next.height!==before.height)return false;
   e.processed=next;e.rotation=((Number(e.rotation)||0)+decision.angle)%360;
   e.ocrOrientationState='verified-landscape';
-  // Never authorize export or remove an existing geometry/quality/review flag.
+  // A verified recovery group sets review solely from its three explicit
+  // checks. Clear only its orientation-only warning, never geometry/quality
+  // or manual approval gates. Legacy preview warnings remain unchanged.
+  const onlyOrientation=e.textureRecovery===true&&e.visionGroupAgreement===true&&
+   e.cropVerified===true&&e.orientationReview===true&&!e.geometryReview&&!e.qualityReview&&!e.manualPending&&!e.visualProvisional;
   e.orientationReview=false;
+  if(onlyOrientation)e.review=false;
   e.how=(e.how||'')+' · Verso verificato con due letture OCR locali';
   return true;
  }
