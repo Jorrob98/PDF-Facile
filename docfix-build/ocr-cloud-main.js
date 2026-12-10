@@ -239,42 +239,18 @@ function registerOcrHandlers({ipcMain,app,log}){
     return [...seen.values()].sort((a,b)=>(b.confidence||0)-(a.confidence||0));
   }
 
+  // Enforce offline document processing at the IPC boundary, not just the UI.
+  // Legacy credentials remain untouched, and image arguments are never read.
   async function recognize(input={}){
-    const cfg=readConfig(),image=validateImageBase64(input.imageBase64),alt=input.altImageBase64?validateImageBase64(input.altImageBase64):image;
     const candidates=[],errors=[];
-    if(input.local?.text)candidates.push({provider:'tesseract',text:String(input.local.text),confidence:Number(input.local.confidence)||0,words:[]});
-    let google=null;
-    if(cfg.google.projectId&&cfg.google.apiKeyEnc){
-      try{google=await googleVision(image,cfg);candidates.push(google);}catch(e){errors.push('Google: '+(e.message||e));log('OCR_GOOGLE_FAIL',e);}
-    }
-    const local=candidates.find(c=>c.provider==='tesseract');
-    const firstAgreement=google&&local?tokenAgreement(google.text,local.text):1;
-    if(google&&alt!==image&&((Number(google.confidence)||0)<.82||(local&&firstAgreement<.55))){
-      try{
-        const rescue=await googleVision(alt,cfg);rescue.provider='google-rescue';candidates.push(rescue);
-      }catch(e){errors.push('Google rescue: '+(e.message||e));log('OCR_GOOGLE_RESCUE_FAIL',e);}
-    }
-    const googleCandidates=candidates.filter(c=>c.provider==='google'||c.provider==='google-rescue');
-    const agreement=local&&googleCandidates.length?Math.max(...googleCandidates.map(g=>tokenAgreement(g.text,local.text))):1;
-    const combinedHint=[local?.text,...googleCandidates.map(g=>g.text)].filter(Boolean).join('\n');
-    const isIdentity=Boolean(input.identityLikely)||identityHint(combinedHint);
-    const needAzure=Boolean(input.forceAzure)||isIdentity||!google||(Number(google.confidence)||0)<.86||(local&&agreement<.64);
-    if(needAzure&&cfg.azure.endpoint&&cfg.azure.keyEnc){
-      if(isIdentity){
-        try{
-          const id=await azureIdDocument(image,cfg);
-          if(id.text||id.structuredFields?.length)candidates.push(id);
-          else throw new Error('Modello ID senza dati utili');
-        }catch(e){
-          errors.push('Azure ID: '+(e.message||e));log('OCR_AZURE_ID_FAIL',e);
-          try{candidates.push(await azureRead(alt,cfg));}catch(e2){errors.push('Azure Read: '+(e2.message||e2));log('OCR_AZURE_FAIL',e2);}
-        }
-      }else{
-        try{candidates.push(await azureRead(alt,cfg));}catch(e){errors.push('Azure: '+(e.message||e));log('OCR_AZURE_FAIL',e);}
-      }
+    if(typeof input?.local?.text==='string'&&input.local.text.trim()){
+      const confidence=Number(input.local.confidence);
+      candidates.push({provider:'tesseract',text:input.local.text,confidence:Number.isFinite(confidence)?Math.max(0,Math.min(1,confidence)):0,words:[]});
     }
     const best=chooseBest(candidates);
-    return {ok:Boolean(best),best,candidates,rescuedSignals:mergeSignals(candidates),structuredFields:mergeStructured(candidates),identityDocument:isIdentity,errors,agreement,status:status()};
+    return {ok:Boolean(best),best,candidates,rescuedSignals:mergeSignals(candidates),
+      structuredFields:[],identityDocument:Boolean(input?.identityLikely)||identityHint(best?.text||''),
+      errors,agreement:1,status:{google:{configured:false},azure:{configured:false},offlineOnly:true}};
   }
 
   function cloudLogicSelfTest(){
