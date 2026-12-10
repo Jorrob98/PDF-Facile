@@ -219,3 +219,55 @@ footer{border-top-color:#dbe8f1!important;color:#7d92a5!important}
  .qa-review-panel{flex-direction:column;align-items:stretch;padding:15px}
  #qa-review-download{width:100%;white-space:normal}
 }
+
+/* Preview density: display only. Original pixels, OCR and export are unchanged.
+   Keep the editor at its own full inspection size. */
+#workspace .preview-size-control{
+ display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;
+ font-size:12px;font-weight:800;color:#436278;
+}
+#workspace #preview-size{
+ min-height:39px;max-width:100%;padding:7px 10px;
+ border:1px solid #cadde6;border-radius:10px;background:#fff;color:#254d69;
+ font:inherit;
+}
+#workspace[data-preview-size]{
+ --df-preview-height:clamp(170px,24vh,240px);
+ --df-preview-padding:12px;
+}
+#workspace[data-preview-size="compact"]{
+ --df-preview-height:clamp(130px,18vh,180px);
+ --df-preview-padding:8px;
+}
+#workspace[data-preview-size="large"]{
+ --df-preview-height:clamp(250px,42vh,420px);
+ --df-preview-padding:16px;
+}
+#workspace[data-preview-size] .pages{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))!important;
+}
+#workspace[data-preview-size="compact"] .pages{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))!important;
+ gap:12px!important;
+}
+#workspace[data-preview-size="large"] .pages{
+ grid-template-columns:repeat(2,minmax(0,1fr))!important;
+}
+#workspace[data-preview-size] .page-card .preview{
+ height:var(--df-preview-height)!important;
+ min-height:0!important;padding:var(--df-preview-padding)!important;
+}
+#workspace[data-preview-size] .page-card .preview img{
+ max-height:calc(var(--df-preview-height) - 2 * var(--df-preview-padding))!important;
+ max-width:100%!important;width:auto!important;height:auto!important;object-fit:contain!important;
+}
+@media(max-width:670px){
+ #workspace[data-preview-size="large"] .pages{grid-template-columns:1fr!important}
+ #workspace[data-preview-size="compact"] .pages{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))!important;
+ }
+ #workspace .preview-size-control{flex:1 1 auto}
+}
+@media(max-width:400px){
+ #workspace[data-preview-size] .pages{grid-template-columns:1fr!important}
+}
