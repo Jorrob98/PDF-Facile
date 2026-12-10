@@ -1,0 +1,34 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'app/ocr-max.js'),'utf8');
+const start=src.indexOf('async function localMultiPass('),end=src.indexOf('function providerLabel(',start);
+assert.ok(start>=0&&end>start);
+assert.ok(!src.includes('canvasBase64(')&&!src.includes('local.variants'));
+assert.ok(src.includes('localMultiPass(entry.processed,current)'));
+async function scenario(opts={}){
+ let alloc=0,peak=0,calls=[],released=0,valid=true;
+ const source={width:800,height:500};
+ function canvas(name){alloc++;peak=Math.max(peak,alloc);let w=800,h=500,freed=false;
+  return {name,get width(){return w},set width(v){w=v;if(v===1&&!freed){alloc--;freed=true}},get height(){return h},set height(v){h=v}};
+ }
+ const fn=new Function('upscale','makeCanvas','window','worker','loadTesseract','recognizeOne','localScore','illuminationRescue','sleep','releaseWorkerNow','console',src.slice(start,end)+';return localMultiPass;')(
+  ()=>canvas('natural'),(c,w,h,f)=>canvas(f.includes('1.95')?'rescue':f.includes('1.34')?'contrast':'bw'),
+  {DocFixScanner:{process:()=>canvas('bw')}},async()=>{if(opts.workerFail)throw Error('worker');return {}},async()=>({PSM:{}}),
+  async(w,c)=>{calls.push(c.name);if(opts.cancelAfter&&calls.length>=opts.cancelAfter)valid=false;if(opts.error===c.name)throw Error('mock');return {text:c.name,confidence:c.name==='illumination-rescue'?90:opts.low?60:95}},
+  r=>r.confidence/100,()=>canvas('illumination-rescue'),async()=>{},()=>{released++},{warn:()=>{}});
+ let result,failed=false;
+ try{result=await fn(source,()=>valid);}catch(e){failed=true;}
+ assert.equal(failed,!!opts.workerFail);assert.ok(peak<=2);assert.equal(alloc,0);assert.equal(source.width,800);assert.equal(source.height,500);
+ return {calls,best:result?.best.name,released};
+}
+(async()=>{
+ for(let i=0;i<1000;i++){
+  const a=await scenario();assert.deepEqual(a.calls,['natural','contrast','bw']);assert.equal(a.best,'natural');
+  const b=await scenario({low:true});assert.deepEqual(b.calls,['natural','contrast','bw','illumination-rescue']);assert.equal(b.best,'illumination-rescue');
+  const c=await scenario({low:true,error:'illumination-rescue'});assert.equal(c.calls.at(-1),'rescue');
+  const d=await scenario({cancelAfter:1});assert.deepEqual(d.calls,['natural']);assert.equal(d.best,'none');
+  const e=await scenario({error:'natural'});assert.equal(e.best,'contrast');
+  const f=await scenario({workerFail:true});assert.equal(f.released,1);
+ }
+ console.log('PASS 6000 simulated OCR passesets: peak 2 scratch canvases, no leaks, cancellation, fallback, worker failure');
+})().catch(e=>{console.error(e);process.exitCode=1;});
