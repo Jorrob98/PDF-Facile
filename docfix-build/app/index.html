@@ -770,7 +770,7 @@ function backgroundModel(canvas){
 /* Optional PDF-only, bounded light correction. Chroma, dark strokes and
    saturated highlights are left alone; never add or infer missing content. */
 function paperShadowRGBA(p,w,h,model){
- if(!model||!Number.isFinite(model.variation)||model.variation<18||model.target<175||model.target>241||!Number.isFinite(model.ambient)||model.ambient<185||p.length!==w*h*4)return false;
+ if(!p||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||!model||typeof model.sample!=='function'||!Number.isFinite(model.variation)||model.variation<18||!Number.isFinite(model.target)||model.target<175||model.target>241||!Number.isFinite(model.ambient)||model.ambient<185||p.length!==w*h*4)return false;
  let changed=false;
  for(let y=0;y<h;y++){
   let left=0,slope=0;
@@ -3891,11 +3891,19 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
   try{corrected=window.DocFixScanner.process(c,{crop:false,rotation:0,filter:'paper-shadow'},Math.max(c.width,c.height));return await jpegBytes(corrected);}
   finally{if(corrected!==c)corrected.width=corrected.height=1;}
  };
- const blob=await window.DocFixGroup5.create(pages,{
-  encodeJPEG:encode,mode,onProgress:progress,yieldFn:wait
- });
- await verifyRasterVisual(blob,pages,mode);
- return blob;
+ try{
+  const blob=await window.DocFixGroup5.create(pages,{
+   encodeJPEG:encode,mode,onProgress:progress,yieldFn:wait
+  });
+  await verifyRasterVisual(blob,pages,mode);
+  return blob;
+ }catch(error){
+  if(!apply||stripeApply)throw error;
+  console.warn('DocFix: attenuazione ombre non verificata',error);
+  note('Attenuazione ombre non verificata: preparo il PDF senza filtro.');
+  progress(0,pages.length);
+  return exportRasterOffline(pages);
+ }
 }
 window.DocFixPDFVisualQA=Object.freeze({verifyRasterVisual});
 async function exportPdf(){
