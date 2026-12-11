@@ -235,7 +235,7 @@
         if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&cv.contourArea(contour)/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
        }finally{contour.delete();}
       }
-      if(boxes.length>=2&&boxes.length<=3){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
+      if(boxes.length>=2&&boxes.length<=4){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
      }finally{kernel.delete();contours.delete();hierarchy.delete();}
     }
    }
