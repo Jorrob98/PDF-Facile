@@ -31,9 +31,31 @@ async function loadTesseract(){
  await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='./vendor/tesseract/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(Error('Motore OCR locale non disponibile'));document.head.appendChild(s)});
  return window.Tesseract;
 }
+// A hung WASM worker must not block all remaining documents. Timers are
+// always cancelled; late worker initialization is disposed, never reused.
+const OCR_TIMEOUT='Tempo massimo OCR locale superato';
+function boundedOcr(task,ms){
+ let timer;
+ const work=Promise.resolve().then(task);
+ return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(OCR_TIMEOUT)),ms);})])
+  .finally(()=>clearTimeout(timer));
+}
+async function stopOcrWorker(w){
+ if(!w)return;
+ try{await boundedOcr(()=>w.terminate(),1500);}catch{}
+}
+async function startOcrWorker(factory){
+ let abandoned=false;
+ const creation=Promise.resolve().then(factory).then(w=>{
+  if(abandoned){void stopOcrWorker(w);throw Error(OCR_TIMEOUT);}
+  return w;
+ });
+ try{return await boundedOcr(()=>creation,30000);}
+ catch(error){abandoned=true;throw error;}
+}
 async function worker(){
  if(workerIdleTimer){clearTimeout(workerIdleTimer);workerIdleTimer=null}
- if(!workerPromise)workerPromise=(async()=>{
+ if(!workerPromise){const pending=startOcrWorker(async()=>{
   const T=await loadTesseract();
   return T.createWorker(['ita','eng'],1,{
    legacyCore:true,legacyLang:true,
@@ -41,13 +63,13 @@ async function worker(){
    corePath:abs('./vendor/tesseract-core/'),
    langPath:abs('./vendor/tessdata/'),gzip:true
   });
- })().catch(e=>{workerPromise=null;throw e});
+ });workerPromise=pending;pending.catch(()=>{if(workerPromise===pending)workerPromise=null;});}
  return workerPromise;
 }
 async function releaseWorkerNow(){
  if(workerIdleTimer){clearTimeout(workerIdleTimer);workerIdleTimer=null}
  const w=workerPromise;workerPromise=null;
- try{const resolved=await w;await resolved?.terminate?.()}catch{}
+ try{const resolved=await boundedOcr(()=>w,1500);await stopOcrWorker(resolved);}catch{if(w)void w.then(stopOcrWorker,()=>{});}
 }
 function scheduleWorkerRelease(){
  if(workerIdleTimer)clearTimeout(workerIdleTimer);
@@ -159,11 +181,11 @@ async function readPermitZones(source,hint=null){
  // the general worker first to avoid keeping two OCR engines in memory.
  let w=null;
  try{
-  await releaseWorkerNow();const T=await loadTesseract();
-  w=await T.createWorker('eng',1,{legacyCore:true,legacyLang:true,workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata/'),gzip:true});
+  await releaseWorkerNow();const T=await boundedOcr(loadTesseract,12000);
+  w=await startOcrWorker(()=>T.createWorker('eng',1,{legacyCore:true,legacyLang:true,workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata/'),gzip:true}));
   const read=async(rect,scale,psm,alphabet='',threshold=false)=>{
    const c=permitZone(source,rect,scale,threshold);
-   try{await w.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:alphabet,user_defined_dpi:'300'});const r=await w.recognize(c);return {text:String(r?.data?.text||'').toUpperCase().replace(/\s/g,''),confidence:Number(r?.data?.confidence)||0};}finally{c.width=c.height=1;}
+   try{return await boundedOcr(async()=>{await w.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:alphabet,user_defined_dpi:'300'});const r=await w.recognize(c);return {text:String(r?.data?.text||'').toUpperCase().replace(/\s/g,''),confidence:Number(r?.data?.confidence)||0};},15000);}finally{c.width=c.height=1;}
   };
   const val=async(...args)=>(await read(...args)).text;
   const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<';
@@ -194,7 +216,7 @@ async function readPermitZones(source,hint=null){
   }
   return {hint,identifier:null};
  }catch(error){console.warn('OCR permesso: lettura mirata non conclusiva');return {hint,identifier:null};}
- finally{try{await w?.terminate?.();}catch{}}
+ finally{await stopOcrWorker(w);}
 }
 async function readPermitIdentifier(source,hint){return (await readPermitZones(source,hint)).identifier;}
 async function probePermit(entry,local,current){
@@ -341,14 +363,11 @@ function localScore(r){
  return conf*.68+Math.min(1,tokens.length/35)*.12+Math.min(1,validated/3)*.15+alnum*.05;
 }
 async function recognizeOne(w,canvas,psm){
- const T=await loadTesseract();
- await w.setParameters({
-  tessedit_pageseg_mode:psm,
-  preserve_interword_spaces:'1',
-  user_defined_dpi:'300'
- });
- const r=await w.recognize(canvas);
- return {text:String(r?.data?.text||'').trim(),confidence:Number(r?.data?.confidence)||0};
+ return boundedOcr(async()=>{
+  await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});
+  const r=await w.recognize(canvas);
+  return {text:String(r?.data?.text||'').trim(),confidence:Number(r?.data?.confidence)||0};
+ },20000);
 }
 // OCR-only rescue for uneven exposure; no change to the original or PDF.
  // Estimate the light background locally using sampled tile quantiles.
@@ -451,7 +470,7 @@ async function localMultiPass(source,current=()=>true,full=false){
    try{c=make();if(!c)return;if(!c.width||!c.height)throw Error('Anteprima OCR non valida');
     const r=await recognizeOne(w,c,psm);
     if(current())results.push({...r,name,score:localScore(r)});
-   }catch(e){console.warn('OCR pass failed',name,e);}
+   }catch(e){if(String(e?.message||e)==='Tempo massimo OCR locale superato')throw e;console.warn('OCR pass failed',name,e);}
    finally{if(c&&c!==natural&&c!==source)c.width=c.height=1;}
    await sleep(0);
   }
@@ -472,7 +491,7 @@ async function localMultiPass(source,current=()=>true,full=false){
   }
   if(!results.length&&current())void releaseWorkerNow();
   return {best:best()||{text:'',confidence:0,score:0,name:'none'},results};
- }catch(e){void releaseWorkerNow();throw e;}
+ }catch(e){await releaseWorkerNow();throw e;}
  finally{if(natural&&natural!==source)natural.width=natural.height=1;}
 }
  function providerLabel(p){return p==='google'?'Google Vision':p==='google-rescue'?'Google Vision · rescue':p==='azure'?'Azure Read':p==='azure-id'?'Azure ID Document':p==='tesseract'?'Tesseract IT+EN':p==='pdf-text'?'Testo PDF originale':String(p||'OCR')}
@@ -504,7 +523,7 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
    const mrz=validatedTD1(r.text);
    if(!mrz)return null;
    results.push(mrz);
-  }catch{return null;}
+  }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
   finally{if(zone&&zone!==c)zone.width=zone.height=1;}
  }
  if(results.length!==2||JSON.stringify(results[0])!==JSON.stringify(results[1]))return null;
