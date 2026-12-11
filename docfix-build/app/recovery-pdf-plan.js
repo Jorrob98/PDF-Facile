@@ -7,7 +7,7 @@
  const anchor=q=>{if(!edit.validQuad(q))return null;const normalized=q.map(p=>({x:Math.round(p.x*100000)/100000,y:Math.round(p.y*100000)/100000}));return edit.validQuad(normalized)?normalized:null;};
  const key=q=>JSON.stringify(q);
  function initializeCards(item,batch){
-  if(!item||!Array.isArray(batch)||![2,3].includes(batch.length)||Array.from(batch).some(e=>e?.kind!=='raster'||e.sourceIndex!==item.id||e.sourcePageIndex!=null||e.manualSplitPair||e.contactGroup||e.original!==batch[0].original))return false;
+  if(!item||!Array.isArray(batch)||![2,3,4].includes(batch.length)||Array.from(batch).some(e=>e?.kind!=='raster'||e.sourceIndex!==item.id||e.sourcePageIndex!=null||e.manualSplitPair||e.contactGroup||e.original!==batch[0].original))return false;
   const anchors=batch.map(e=>anchor(e.sourceQuad));if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==batch.length)return false;
   item.cardRecoveryAnchors=anchors;
   for(let i=0;i<batch.length;i++)batch[i].cardRecoveryAnchor=anchors[i];
@@ -18,7 +18,7 @@
   if(plan==null)return null;
   const photo=plan.version===2&&plan.kind==='photo',cards=plan.version===3&&plan.kind==='cards';
   let anchors=null;
-  if(cards){if(![2,3].includes(plan.count)||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.anchors)||plan.anchors.length!==plan.count)throw Error('Piano tessere non valido');anchors=Array.from(plan.anchors,anchor);if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==plan.count)throw Error('Tessere ambigue');}
+  if(cards){if(![2,3,4].includes(plan.count)||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.anchors)||plan.anchors.length!==plan.count)throw Error('Piano tessere non valido');anchors=Array.from(plan.anchors,anchor);if(anchors.some(q=>!q)||new Set(anchors.map(key)).size!==plan.count)throw Error('Tessere ambigue');}
   if(photo){if(plan.count!==1||!integer(plan.width,1,50000)||!integer(plan.height,1,50000)||!Array.isArray(plan.pages)||plan.pages.length!==1||plan.pages[0]?.edit!=null)throw Error('Piano fotografia non valido');}
   if((plan.version!==1&&!photo&&!cards)||!integer(plan.count,1,MAX)||!Array.isArray(plan.pages)||!plan.pages.length||plan.pages.length>plan.count)throw Error('Piano PDF di ripristino non valido');
   const indices=new Set(),ranks=new Set();
@@ -37,7 +37,7 @@
    if(isPdf(s)){if(!integer(s.pdfPageCount,1,MAX))return null;ids.set(s.id,{version:1,count:s.pdfPageCount,pages:[]});}
    else{const actual=entries.filter(e=>e.sourceIndex===s.id);
     if(s.imagePageCount===1&&edit.eligible(s,actual)){const original=actual[0].original;ids.set(s.id,{version:2,kind:'photo',count:1,width:original.width,height:original.height,pages:[]});}
-    else{const anchors=s.cardRecoveryAnchors,original=actual[0]?.original;if(![2,3].includes(s.imagePageCount)||!Array.isArray(anchors)||anchors.length!==s.imagePageCount||!original||actual.some(e=>e.original!==original||e.manualSplitPair||e.contactGroup||!e.cardRecoveryAnchor))return null;ids.set(s.id,{version:3,kind:'cards',count:s.imagePageCount,width:original.width,height:original.height,anchors,pages:[]});}
+    else{const anchors=s.cardRecoveryAnchors,original=actual[0]?.original;if(![2,3,4].includes(s.imagePageCount)||!Array.isArray(anchors)||anchors.length!==s.imagePageCount||!original||actual.some(e=>e.original!==original||e.manualSplitPair||e.contactGroup||!e.cardRecoveryAnchor))return null;ids.set(s.id,{version:3,kind:'cards',count:s.imagePageCount,width:original.width,height:original.height,anchors,pages:[]});}
    }
   }
   if([...ids.values()].reduce((sum,p)=>sum+p.count,0)>MAX)return null;
