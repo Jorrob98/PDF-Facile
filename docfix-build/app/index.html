@@ -3020,6 +3020,20 @@ window.DocFixDesktopDiagnostics=Object.freeze({
  safeMultiCropPreview:(original,candidate)=>window.DocFixScanner.process(original,{crop:true,quad:expandQuadSafe(candidate.quad,.028),rotation:0,filter:'original',strength:0},2200),
  orderedIncoming,reverseFileOrder,detectPhysicalLines:(c)=>window.DocFixPhysicalEdges?.detect?.(c),detectOriginalCard:(c,q)=>window.DocFixOnePass?.detect?.(c,q),detectTextureCards:(c)=>window.DocFixRealCrop?.detect?.(c),projectionCards:(c)=>window.DocFixIndependentProjection?.detect?.(c),verifyPair:(c,q)=>window.DocFixPairProof?.verify?.(c,q),detectSidewaysPair:(c)=>window.DocFixSidewaysPair?.detect?.(c),detectThreeCards:(c)=>window.DocFixThreeUp?.detect?.(c),polishThreeCards:(c,r)=>window.DocFixThreeUpPolish?.refine?.(c,r),protectLicence:(c,r)=>window.DocFixLicenceGuard?.protect?.(c,r),finishLicence:(c)=>window.DocFixLicenceFinish?.correct?.(c),refineQuad:(c,q)=>window.DocFixGroup1?.refineQuad?.(c,q),version:'1.9.34'
 });
+// Keep text extraction line boundaries reported by the PDF engine. This
+// is not layout reconstruction: no positional assignment of people/roles.
+function embeddedPdfText(items){
+ const lines=[];let line=[];
+ const flush=()=>{const text=line.join(' ').replace(/[ \t]+/g,' ').trim();if(text)lines.push(text);line=[];};
+ for(const item of items||[]){
+  if(typeof item?.str==='string'){
+   const parts=item.str.split(/\r\n|\n|\r/);
+   for(let i=0;i<parts.length;i++){if(i)flush();if(parts[i].trim())line.push(parts[i]);}
+  }
+  if(item?.hasEOL===true)flush();
+ }
+ flush();return lines.join('\n');
+}
 function textRotation(items,pageRotate){let angles=[0,0,0,0],chars=0;for(const t of items||[]){const n=(t.str||'').replace(/\s+/g,'').length;if(!n)continue;const m=t.transform||[];const angle=(Math.round(Math.atan2(m[1]||0,m[0]||1)*2/Math.PI)+4)%4;angles[angle]+=n;chars+=n}let best=angles.indexOf(Math.max(...angles));const dominance=chars?angles[best]/chars:0;
  // The page's existing /Rotate is already applied in pdf.js previews.
  const visible=(best+((pageRotate||0)/90))%4;return {chars,rotate:dominance>=.88&&chars>=45?((4-visible)%4)*90:0,dominance};}
@@ -3028,7 +3042,7 @@ async function makePdfEntries(file,idx,token){if(window.DocFixPDFGuard)await win
  if(orient.chars>=45){processed=rotate(raw,rotation);review=orient.dominance<.88;how=review?'Orientamento del testo da verificare':rotation?'Testo orientato automaticamente':'Testo già orientato';// Keep searchable vector text and original formatting.
  const box=(rotation===0&&(p.rotate||0)%360===0)?whiteMarginCrop(raw):null;
  if(box){processed=crop(processed,box);how+=' · Margini bianchi ridotti'}
- results.push({kind:'vector',original:raw,processed,rotation,review,how,cropped:false,vectorCrop:box,embeddedText:items.map(x=>x.str||'').join(' ').replace(/\s+/g,' ').trim(),source:file.name,title:file.name+' · pagina '+i,sourceBytes:data,sourcePageIndex:i-1,sourceIndex:idx});
+ results.push({kind:'vector',original:raw,processed,rotation,review,how,cropped:false,vectorCrop:box,embeddedText:embeddedPdfText(items),source:file.name,title:file.name+' · pagina '+i,sourceBytes:data,sourcePageIndex:i-1,sourceIndex:idx});
  }else{
  // Scanned PDFs must use exactly the same crop, perspective and rotation
  // pipeline as a standalone image. Prior versions rotated the page while
