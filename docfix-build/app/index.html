@@ -3264,7 +3264,7 @@ function confirmPermitOrientation(entry,expected,replacement,angle){
      pending.length||failedSources.length||restoringPdfPlan||!$('editor').hidden)return false;
   const snapshot=entries.slice();
   let plan=null;
-  try{plan=window.DocFixOCRMax?.planVerifiedPairOrder?.(snapshot);}catch{return false;}
+  try{const api=window.DocFixOCRMax;plan=api?.planMixedPairOrder?api.planMixedPairOrder(snapshot):api?.planVerifiedPairOrder?.(snapshot);}catch{return false;}
   if(!plan?.changed||!Array.isArray(plan.order)||plan.order.length!==snapshot.length||
      new Set(plan.order).size!==snapshot.length||
      Array.from(plan.order).some(i=>!Number.isInteger(i)||i<0||i>=snapshot.length))return false;
