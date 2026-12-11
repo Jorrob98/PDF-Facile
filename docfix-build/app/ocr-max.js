@@ -434,7 +434,7 @@ function directionalRescue(source){
   g.putImageData(img,0,0);keep=true;return c;
  }finally{if(!keep&&c!==source)c.width=c.height=1;}
 }
-async function localMultiPass(source,current=()=>true){
+async function localMultiPass(source,current=()=>true,full=false){
  const results=[];let natural=null;
  const best=()=>results.sort((a,b)=>b.score-a.score)[0];
  const needsRescue=()=>{const r=best();return !r||r.score<.79||r.confidence<80;};
@@ -454,7 +454,11 @@ async function localMultiPass(source,current=()=>true){
   }
   await pass('natural',()=>natural,P.SINGLE_BLOCK??'6');
   await pass('contrast',()=>makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.34) brightness(1.05)'),P.SPARSE_TEXT??'11');
-  await pass('bw',()=>{
+  // Skip the third pass only on two highly confident, identical complete texts.
+  // Manual Rileggi al massimo still evaluates all ordinary variants.
+  const normalized=r=>String(r?.text||'').trim().replace(/\s+/g,' ');
+  const agree=results.length===2&&results.every(r=>Number.isFinite(r.confidence)&&r.confidence>=94&&r.confidence<=100&&r.score>=.86)&&normalized(results[0]).length>=160&&normalized(results[0])===normalized(results[1]);
+  if(full||!agree)await pass('bw',()=>{
    let c=null;try{c=window.DocFixScanner?.process?.(natural,{crop:false,rotation:0,filter:'bw',strength:78},3000)||null}catch{}
    return c||makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.8)');
   },P.SINGLE_BLOCK??'6');
@@ -476,6 +480,56 @@ async function getCloudStatus(){
 function host(){return window.DocFixOcrHost||null}
 function repaint(){try{host()?.repaint?.()}catch{}}
 
+// Secondary read of the bottom of a verified, oriented Italian ID card.
+// The crop is temporary. Two agreeing checksum-valid zone reads are required;
+// never replace the displayed text, rotate a page or infer its exact type.
+async function recoverTd1Zone(entry,local,hint,current,read=null){
+ const c=entry?.processed;
+ if(!current()||!c?.width||!c?.height||entry.cropVerified!==true||entry.geometryReview||entry.orientationReview||
+    entry.manualPending||entry.pageProtected||c.width/c.height<1.35||c.width/c.height>1.92||
+    !['cie','id-td1'].includes(hint?.type)||hint.side!=='retro'||validatedTD1(local?.best?.text))return null;
+ let w=null;
+ const results=[];
+ for(const threshold of [false,true]){
+  if(!current())return null;
+  let zone=null;
+  try{
+   zone=permitZone(c,[.015,.48,.985,.995],2,threshold);
+   if(!read&&!w)w=await worker();
+   const r=read?await read(zone,threshold):await recognizeOne(w,zone,'6');
+   if(!current()||!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100)return null;
+   const mrz=validatedTD1(r.text);
+   if(!mrz)return null;
+   results.push(mrz);
+  }catch{return null;}
+  finally{if(zone&&zone!==c)zone.width=zone.height=1;}
+ }
+ if(results.length!==2||JSON.stringify(results[0])!==JSON.stringify(results[1]))return null;
+ // An independently valid full-page pass must not disagree.
+ for(const p of local.results||[]){
+  const m=validatedTD1(p.text);
+  if(m&&JSON.stringify(m)!==JSON.stringify(results[0]))return null;
+ }
+ return current()?results[0]:null;
+}
+function consensusFiscalFields(results,hint){
+ if(!['cie','cf'].includes(hint?.type))return [];
+ const all=new Set(),votes=new Map();
+ for(const r of results||[]){
+  const cfs=fiscalCandidates(r?.text);
+  for(const cf of cfs)all.add(cf);
+  if(cfs.length!==1||!r.name||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
+  const cf=cfs[0];if(!votes.has(cf))votes.set(cf,new Set());votes.get(cf).add(r.name);
+ }
+ if(all.size!==1)return [];
+ const cf=[...all][0];
+ return (votes.get(cf)?.size||0)>=2?[{name:'Codice fiscale (controllo formale)',value:cf,confidence:.90,source:'cf-consensus'}]:[];
+}
+function td1Fields(m){
+ return m?[{name:'Numero documento (MRZ verificata)',value:m.number,confidence:.90,source:'mrz-check-digits'},
+ {name:'Nascita (MRZ AAMMGG)',value:m.birth,confidence:.90,source:'mrz-check-digits'},
+ {name:'Scadenza (MRZ AAMMGG)',value:m.expiry,confidence:.90,source:'mrz-check-digits'}]:[];
+}
 async function analyzeEntry(entry,force=false){
  if(!entry?.processed||host()?.indexOf?.(entry)<0)return;
  if(entry.embeddedText&&entry.embeddedText.length>=20&&!force){
@@ -491,7 +545,7 @@ async function analyzeEntry(entry,force=false){
  const current=()=>host()?.indexOf?.(entry)>=0&&(entry.ocrRevision||0)===revision;
  let local=null;
  try{
-  local=await localMultiPass(entry.processed,current);
+  local=await (force?localMultiPass(entry.processed,current,true):localMultiPass(entry.processed,current));
   if(!current())return;
   const permit=await probePermit(entry,local,current);
   // Local-only processing. No image serialization or cloud IPC.
@@ -510,7 +564,10 @@ async function analyzeEntry(entry,force=false){
    permitIdentifier:permit?.identifier||null,
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
-  entry.ocrResult.structuredFields=mergeDisplayFields(validatedFields(final.text,entry.ocrResult.documentHint),entry.ocrResult.structuredFields);
+  const extraCf=consensusFiscalFields(local.results,entry.ocrResult.documentHint);
+  const m=await recoverTd1Zone(entry,local,entry.ocrResult.documentHint,current);
+  if(!current())return;
+  entry.ocrResult.structuredFields=mergeDisplayFields([...validatedFields(final.text,entry.ocrResult.documentHint),...extraCf,...td1Fields(m)],entry.ocrResult.structuredFields);
   entry.ocrResult.pairingEvidence=pairingEvidence(local.results,entry.ocrResult.documentHint,entry.ocrResult.permitIdentifier);
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
  }catch(e){
@@ -655,7 +712,7 @@ async function drain(){
 function fieldChips(s,structured=[]){
  const all=[...s.cfs.map(x=>'CF '+x),...s.vins.map(x=>'VIN '+x),...s.plates.map(x=>'Targa '+x),...s.dates.map(x=>'Data '+x),...s.mrz.map(x=>'MRZ '+x)];
  for(const f of structured||[]){
-  const pct=Number.isFinite(Number(f.confidence))?' · '+Math.round(Number(f.confidence)*100)+'%':'';
+  const pct=['cf-checksum','cf-consensus','mrz-check-digits'].includes(f.source)?'':Number.isFinite(Number(f.confidence))?' · '+Math.round(Number(f.confidence)*100)+'%':'';
   all.push(String(f.name||'Campo')+': '+String(f.value||'')+pct);
  }
  return [...new Set(all)].map(x=>'<span class="ocr-field-chip">'+escapeHtml(x)+'</span>').join('');
