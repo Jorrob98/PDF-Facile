@@ -63,5 +63,20 @@
   if(confirmed.every((p,i)=>Math.hypot(p.x-suggestion.quad[i].x,p.y-suggestion.quad[i].y)<.002))return false;
   try{if(!storage?.setItem)return false;storage.setItem(key,JSON.stringify([...load(storage),Math.round(pad*10000)/10000].slice(-12)));return true;}catch{return false;}
  }
- return Object.freeze({commit,reviewSuggestion,recordPadding,resetPadding});
+ // Learned padding is allowed in automatic recognition ONLY after an
+ // independent physical audit has already approved every region.
+ // Never shrink or translate any verified crop, or change group count.
+ function verifiedPadding(group,storage){
+  if(!Array.isArray(group)||group.length<3||group.length>6||
+    Array.from(group).some(c=>!c||c.physicallyVerified!==true||c.independent!==true||c.agreement!==true||c.matchedSides!==4||!quad(c.quad)))return group;
+  const samples=load(storage).sort((a,b)=>a-b),mid=samples[Math.floor(samples.length/2)];
+  if(samples.length<3||samples.filter(v=>Math.abs(v-mid)<=.006).length<Math.ceil(samples.length*.75))return group;
+  // Existing automatic margins are retained. The additional learned
+  // expansion is limited to 1.5% per side and applies atomically.
+  const pad=Math.min(.015,mid);
+  const expanded=group.map(c=>({...c,quad:expand(c.quad,pad)}));
+  if(expanded.some(c=>!quad(c.quad))||expanded.some((a,i)=>expanded.some((b,j)=>i!==j&&!disjoint(a.quad,b.quad))))return group;
+  return expanded.map(c=>({...c,learnedPadding:pad}));
+ }
+ return Object.freeze({commit,reviewSuggestion,recordPadding,resetPadding,verifiedPadding});
 });
