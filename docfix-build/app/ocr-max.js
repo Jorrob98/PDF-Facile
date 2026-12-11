@@ -65,14 +65,58 @@ function upscale(source){
 }
 function normalizeTokens(text){return String(text||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/[A-Z0-9]{2,}/g)||[]}
 function cfValid(cf){
- cf=String(cf||'').toUpperCase();if(!/^[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z]$/.test(cf))return false;
+ cf=String(cf||'').toUpperCase();if(!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(cf))return false;
  const odd={0:1,1:0,2:5,3:7,4:9,5:13,6:15,7:17,8:19,9:21,A:1,B:0,C:5,D:7,E:9,F:13,G:15,H:17,I:19,J:21,K:2,L:4,M:18,N:20,O:11,P:3,Q:6,R:8,S:12,T:14,U:16,V:10,W:22,X:25,Y:24,Z:23};
  const even={0:0,1:1,2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9,A:0,B:1,C:2,D:3,E:4,F:5,G:6,H:7,I:8,J:9,K:10,L:11,M:12,N:13,O:14,P:15,Q:16,R:17,S:18,T:19,U:20,V:21,W:22,X:23,Y:24,Z:25};
  let sum=0;for(let i=0;i<15;i++)sum+=(i%2===0?odd:even)[cf[i]];return String.fromCharCode(65+(sum%26))===cf[15];
 }
+// Validate the printed code, including official omocodia letters. Never
+// calculate or replace a person's tax code from inferred personal details.
+function fiscalCandidates(text){
+ const raw=String(text||'').toUpperCase();
+ const found=new Set();
+ const pattern=/\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/g;
+ for(const x of raw.match(pattern)||[])if(cfValid(x))found.add(x);
+ // Join ONLY an explicitly labelled tax-code line, not arbitrary fields.
+ for(const line of raw.split(/\r?\n/)){
+  const m=/^\s*(?:CODICE\s+FISCALE|FISCAL\s+CODE)\s*[:.\-]?\s*(.+)$/.exec(line);
+  if(!m)continue;
+  const candidate=m[1].replace(/\s+/g,'');
+  if(cfValid(candidate))found.add(candidate);
+ }
+ return [...found];
+}
+function td1Check(text,digit){
+ if(!/^[A-Z0-9<]+$/.test(text)||!/^\d$/.test(digit))return false;
+ return [...text].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?Number(c):c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10===Number(digit);
+}
+function td1Date(raw){
+ if(!/^\d{6}$/.test(raw))return false;
+ const month=Number(raw.slice(2,4)),day=Number(raw.slice(4,6));
+ return month>=1&&month<=12&&day>=1&&day<=[31,29,31,30,31,30,31,31,30,31,30,31][month-1];
+}
+// Strict normal-length Italian TD1 only; long numbers or uncertain dates
+// remain in raw OCR. Never infer a full birth year or authenticate a document.
+function validatedTD1(text){
+ const lines=String(text||'').toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(Boolean);
+ const records=new Map();
+ for(let i=0;i+2<lines.length;i++){
+  const [a,b,c]=lines.slice(i,i+3);
+  if(!/^(?:ID|I<|C<|CR)ITA[A-Z0-9]{9}\d[A-Z0-9<]{15}$/.test(a)||
+     !/^\d{7}[MF<]\d{7}[A-Z<]{3}[A-Z0-9<]{11}\d$/.test(b)||
+     !/^[A-Z<]{30}$/.test(c)||!c.includes('<<'))continue;
+  const number=a.slice(5,14),birth=b.slice(0,6),expiry=b.slice(8,14);
+  if(!td1Date(birth)||!td1Date(expiry)||!td1Check(number,a[14])||
+     !td1Check(birth,b[6])||!td1Check(expiry,b[14])||
+     !td1Check(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29),b[29]))continue;
+  const value={number,birth,expiry,issuer:'ITA',documentCode:a.slice(0,2)};
+  records.set(JSON.stringify(value),value);
+ }
+ return records.size===1?[...records.values()][0]:null;
+}
 function signals(text){
  const up=String(text||'').toUpperCase().replace(/[\s.-]+/g,' ');
- const cfs=(up.match(/\b[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z]\b/g)||[]).filter(cfValid);
+ const cfs=fiscalCandidates(text);
  const vins=up.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g)||[];
  const plates=up.match(/\b[A-Z]{2}\s?[0-9]{3}\s?[A-Z]{2}\b/g)||[];
  const dates=up.match(/\b(?:0?[1-9]|[12][0-9]|3[01])[\/. -](?:0?[1-9]|1[0-2])[\/. -](?:19|20)[0-9]{2}\b/g)||[];
@@ -252,6 +296,32 @@ function labeledFields(text){
  }
  const seen=new Set();return out.filter(f=>{const k=f.name.toLowerCase()+'|'+f.value.toUpperCase();if(seen.has(k))return false;seen.add(k);return true});
 }
+// Only exact printed roles and company labels; no role is derived from
+// page order or from the position of an isolated person's name.
+function businessFields(text){
+ const out=[],lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const rules=[
+  ['Venditore',/^(?:VENDITORE|CEDENTE)\s*[:\-]\s*(.+)$/i],
+  ['Acquirente',/^(?:ACQUIRENTE|CESSIONARIO)\s*[:\-]\s*(.+)$/i],
+  ['Denominazione / ragione sociale',/^(?:DENOMINAZIONE(?:\s+SOCIALE)?|RAGIONE\s+SOCIALE)\s*[:\-]\s*(.+)$/i],
+  ['Denominazione commerciale',/^DENOMINAZIONE\s+COMMERCIALE\s*[:\-]\s*(.+)$/i]
+ ];
+ for(const [name,re] of rules){
+  const values=[...new Set(lines.map(l=>re.exec(l)?.[1]?.trim()).filter(v=>v&&v.length<=120&&/[A-ZÀ-Ü]/i.test(v)))];
+  if(values.length===1)out.push({name,value:values[0],confidence:.68,source:'ocr-label-explicit'});
+ }
+ return out;
+}
+function validatedFields(text,hint){
+ const out=businessFields(text),cf=fiscalCandidates(text),m=validatedTD1(text);
+ if(cf.length===1)out.push({name:'Codice fiscale (controllo formale)',value:cf[0],confidence:.90,source:'cf-checksum'});
+ if(m&&['id-td1','cie','permit'].includes(hint?.type)){
+  out.push({name:'Numero documento (MRZ verificata)',value:m.number,confidence:.90,source:'mrz-check-digits'});
+  out.push({name:'Nascita (MRZ AAMMGG)',value:m.birth,confidence:.90,source:'mrz-check-digits'});
+  out.push({name:'Scadenza (MRZ AAMMGG)',value:m.expiry,confidence:.90,source:'mrz-check-digits'});
+ }
+ return out;
+}
 function mergeDisplayFields(primary=[],fallback=[]){
  const map=new Map();
  for(const f of [...primary,...fallback]){
@@ -411,6 +481,7 @@ async function analyzeEntry(entry,force=false){
  if(entry.embeddedText&&entry.embeddedText.length>=20&&!force){
   entry.ocrResult={text:entry.embeddedText,confidence:.995,score:.995,provider:'pdf-text',signals:signals(entry.embeddedText),candidates:[{provider:'pdf-text',text:entry.embeddedText,confidence:.995}],errors:[],localPasses:[]};
   entry.ocrResult.documentHint=classifyDocument(entry.embeddedText,.995);
+  entry.ocrResult.structuredFields=mergeDisplayFields(validatedFields(entry.embeddedText,entry.ocrResult.documentHint),labeledFields(entry.embeddedText));
   entry.ocrState='ready';repaint();return;
  }
  if(entry.ocrState==='working')return;
@@ -439,6 +510,7 @@ async function analyzeEntry(entry,force=false){
    permitIdentifier:permit?.identifier||null,
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
+  entry.ocrResult.structuredFields=mergeDisplayFields(validatedFields(final.text,entry.ocrResult.documentHint),entry.ocrResult.structuredFields);
   entry.ocrResult.pairingEvidence=pairingEvidence(local.results,entry.ocrResult.documentHint,entry.ocrResult.permitIdentifier);
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
  }catch(e){
