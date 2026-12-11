@@ -151,7 +151,7 @@ body{min-height:100vh;background:radial-gradient(circle at 18% -10%,#dcf6f0 0,tr
   </div>
   <button id="edit-edge-snap" type="button">✦ Aggancia ai bordi esterni</button>
   <small id="edit-edge-result">Aggancio facoltativo: funziona soltanto quando almeno tre lati sono ben distinguibili. Ricontrolla sempre i quattro angoli.</small>
-  <small>Ogni spostamento agisce sui pixel della foto originale, non sull'anteprima.</small>
+  <small>Ogni spostamento agisce sui pixel della foto originale, non sull'anteprima.</small><small id="edit-suggestion" aria-live="polite"></small><button id="edit-reset-learning" type="button">Azzera margini appresi</button>
  </div>
 </div>
 </details><div class="editor-actions"><details class="editor-more-tools"><summary>Ruota / altre opzioni</summary><div><button type="button" id="edit-left">↶ 90°</button><button type="button" id="edit-rotate">↷ 90°</button><button type="button" id="edit-flip">↻ 180°</button><button type="button" id="edit-full">Usa pagina completa</button></div></details><button type="button" id="edit-cancel">Annulla</button><button type="button" id="edit-apply" class="confirm">✓ Applica ritaglio</button><button type="button" id="edit-next" class="confirm" hidden>✓ Applica e prossima</button></div></div></div>
@@ -3371,22 +3371,31 @@ function openCorrection(index){
  // Preserve the original safety rule for an A4 page or a single ID:
  // uncertain source corners must not be silently preselected.
  // Only independently located TWO-CARD previews may prefill disputed corners.
- if(!e.geometryReview&&e.sourceQuad&&window.DocFixScanner.validQuad(e.sourceQuad))
+ let suggestion=null;
+ try{suggestion=window.DocFixManualEdit?.reviewSuggestion?.(e,entries,window.localStorage);}catch{}
+ $('edit-suggestion').textContent=suggestion?.learned?'Margini suggeriti dalle correzioni precedenti. Verifica tutti i bordi.':suggestion?'Contorno iniziale della tessera: verifica tutti i bordi.':'';
+ if(suggestion)
+  editQuad=rotatedQuad(suggestion.quad,editRotation);
+ else if(!e.geometryReview&&e.sourceQuad&&window.DocFixScanner.validQuad(e.sourceQuad))
   editQuad=rotatedQuad(e.sourceQuad,editRotation);
  else if(e.visualProvisional===true&&e.manualPending===true&&e.sourceQuad&&window.DocFixScanner.validQuad(e.sourceQuad))
   editQuad=rotatedQuad(e.sourceQuad,editRotation);
  else if((e.twoUp===true&&e.splitCount===2||e.contactGroup===true)&&e.sourceQuad&&window.DocFixScanner.validQuad(e.sourceQuad))
   editQuad=rotatedQuad(e.sourceQuad,editRotation);
  else{
-  editQuad=window.DocFixScanner.defaultQuad();const found=window.DocFixScanner.detectDocument(editSource);
-  if(!e.geometryReview&&found.status==='found'&&found.confidence>=.79&&window.DocFixScanner.area(found.quad)>.20)
-   editQuad=found.quad.map(p=>({...p}));
+  editQuad=window.DocFixScanner.defaultQuad();
+  if(!e.geometryReview){
+   const found=window.DocFixScanner.detectDocument(editSource);
+   if(found.status==='found'&&found.confidence>=.79&&window.DocFixScanner.area(found.quad)>.20)
+    editQuad=found.quad.map(p=>({...p}));
+  }
  }
  $('edit-title').textContent='Pagina '+(index+1);$('edit-next').hidden=nextPendingCrop(entries,index)<0;$('editor').hidden=false;updateEditor();document.body.classList.add('dialog-open');
 }
 function releaseEditorScratch(c){if(c&&!entries.some(e=>e.original===c||e.processed===c)&&lastRemoved?.entry?.original!==c&&lastRemoved?.entry?.processed!==c)c.width=c.height=1;}
 function closeCorrection(){$('editor').hidden=true;document.body.classList.remove('dialog-open');$('editor-image').removeAttribute('src');const previous=editSource;editIndex=-1;editQuad=null;editSource=null;editCorner=0;releaseEditorScratch(previous);}
 $('edit-close').onclick=closeCorrection;$('edit-cancel').onclick=closeCorrection;
+$('edit-reset-learning').onclick=()=>{try{window.DocFixManualEdit?.resetPadding?.(window.localStorage);$('edit-suggestion').textContent='Margini appresi azzerati. Il ritaglio corrente non è stato modificato.';}catch{}};
 $('editor').onclick=e=>{if(e.target===$('editor'))closeCorrection()};
 let editCorner=0;
 function drawPreciseZoom(){
@@ -3483,8 +3492,11 @@ function commitEditor(mode,next=false){
  const e=entries[editIndex];if(!e)return;
  if(mode==='full'&&e.manualSplitPair===true){alert('Questa pagina fa parte di due tessere separate. Conferma il perimetro con i 4 angoli oppure usa Annulla separazione.');return;}
  if(mode==='crop'&&!window.DocFixScanner.validQuad(editQuad)){alert('Gli angoli si incrociano. Riprova.');return;}
+ let learningSuggestion=null;
+ try{if(mode==='crop')learningSuggestion=window.DocFixManualEdit?.reviewSuggestion?.(e,entries,window.localStorage);}catch{}
  const ok=window.DocFixManualEdit?.commit(e,editSource,editRotation,editQuad,mode,{validQuad:q=>window.DocFixScanner.validQuad(q),rotatedQuad,crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200),quality:qualityAudit});
  if(!ok){alert('Correzione non applicata: anteprima precedente conservata. Controlla gli angoli e riprova.');return;}
+ try{if(learningSuggestion)window.DocFixManualEdit?.recordPadding?.(learningSuggestion,e.sourceQuad,window.localStorage);}catch{}
  lastPdfSize=null;saveManualRecovery(e,mode);closeCorrection();repaint();document.dispatchEvent(new CustomEvent('docfix:entry-changed',{detail:{entry:e}}));
  if(next){const i=nextPendingCrop(entries,entries.indexOf(e));if(i>=0)openCorrection(i);}
  return true;
