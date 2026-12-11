@@ -3894,7 +3894,15 @@ async function exportPdf(){
   // A4 always uses the same containing placement, including vector previews.
   // This is displayed as an image-based print copy, not a searchable original.
   if(!containsVector||exportLayout()==='a4'){
-   if($('pdf-quality').value==='stripe')blob=await exportRasterOffline(entries,{stripe:true});
+   if($('pdf-quality').value==='stripe'){
+    try{blob=await exportRasterOffline(entries,{stripe:true});}
+    catch(error){
+     console.warn('DocFix: correzione striature non conclusiva',error);
+     note('Correzione striature non verificata: preparo il PDF senza filtro.');
+     progress(0,entries.length);
+     blob=await exportRasterOffline(entries);
+    }
+   }
    else blob=await exportRasterOffline(entries,{enhance:$('pdf-quality').value==='shadow'&&!containsVector});
    if(containsVector)note('Impaginazione A4: le pagine PDF importate sono state inserite come immagini, quindi il loro testo non è selezionabile.');
   }else{
