@@ -693,6 +693,31 @@ async function drain(){
   if(seen.size!==entries.length)return null;
   return {order,changed:order.some((v,i)=>v!==i),pairs:order.length/2};
  }
+ // Mixed practices: only reorder a complete independently verified run
+ // between immovable full-page documents. No cross-boundary matching.
+ // Uncertain, unresolved or manually grouped cards block their whole run.
+ function planMixedPairOrder(entries){
+  if(!Array.isArray(entries)||entries.length<2||entries.length>40||
+     Array.from(entries).some(e=>!e)||new Set(entries).size!==entries.length)return null;
+  const order=entries.map((_,i)=>i);
+  const boundary=e=>e.kind==='vector'||(e.kind==='raster'&&e.pageProtected===true&&
+    e.manualPending!==true&&!e.twoUp&&!e.threeUp&&Number(e.splitCount||1)===1);
+  let start=0,pairs=0;
+  while(start<entries.length){
+   if(boundary(entries[start])){start++;continue;}
+   let end=start+1;
+   while(end<entries.length&&!boundary(entries[end]))end++;
+   const segment=entries.slice(start,end);
+   const standalone=segment.every(e=>Number(e.splitCount||1)===1&&!e.manualSplitPair&&!e.contactGroup);
+   const plan=standalone?planVerifiedPairOrder(segment):null;
+   if(plan&&plan.order.length===segment.length){
+    for(let i=0;i<segment.length;i++)order[start+i]=start+plan.order[i];
+    pairs+=plan.pairs;
+   }
+   start=end;
+  }
+  return pairs?{order,changed:order.some((i,j)=>i!==j),pairs}:null;
+ }
  function decorate(entries){
  const cards=Array.from(document.querySelectorAll('.page-card')),pairs=pairHints(entries);
  entries.forEach((e,i)=>{
@@ -796,5 +821,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,pairingEvidence,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,pairingEvidence,planMixedPairOrder,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
 })();
