@@ -42,3 +42,45 @@ for(const f of fs.readdirSync(path.join(cvRoot,'dist'))){if(/\.wasm$/.test(f))co
 const cvLicense=['LICENSE','LICENSE.txt','LICENSE.md'].map(f=>path.join(cvRoot,f)).find(f=>fs.existsSync(f));
 if(cvLicense)copy(cvLicense,path.join(v,'opencv','LICENSE.txt'));
 if(fs.statSync(path.join(v,'opencv','opencv.js')).size<1000000)throw Error('OpenCV.js locale incompleto');
+
+
+/* Include exact upstream notices, not an invented blanket software license.
+   The report distinguishes declared package license from texts actually
+   distributed with the installed runtime. No network request is made here. */
+const crypto=require('node:crypto'),noticeRoot=path.join(v,'third-party-notices');
+mkdir(noticeRoot);
+const runtimePackages=['pdfjs-dist','pdf-lib','tesseract.js','tesseract.js-core',
+ '@tesseract.js-data/eng','@tesseract.js-data/ita','onnxruntime-web','quadscan','@techstark/opencv-js'];
+const noticeName=/^(?:licen[cs]es?|notice|copying|copyright|third[-_ ]?party(?:[-_ ]?(?:notices?|licen[cs]es?))?)(?:\.[a-z0-9]+)?$/i;
+const inventory=[];
+for(const pkg of runtimePackages){
+ const base=path.join(nm,pkg),meta=JSON.parse(fs.readFileSync(path.join(base,'package.json'),'utf8'));
+ const target=path.join(noticeRoot,pkg.replace(/^@/,'').replace(/\//g,'--'));
+ const notices=[];
+ function collect(dir,depth=0){
+  if(!fs.existsSync(dir)||depth>2)return;
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+   const src=path.join(dir,entry.name);
+   if(entry.isSymbolicLink())continue;
+   if(entry.isDirectory()&&(depth>0||noticeName.test(entry.name))){collect(src,depth+1);continue;}
+   if(!entry.isFile()||(!noticeName.test(entry.name)&&depth===0))continue;
+   const relative=path.relative(base,src);
+   const dest=path.join(target,relative);
+   copy(src,dest);
+   notices.push({path:path.relative(noticeRoot,dest).split(path.sep).join('/'),sha256:crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex')});
+  }
+ }
+ collect(base);
+ inventory.push({package:pkg,version:meta.version,declaredLicense:meta.license||meta.licenses||null,notices,
+  status:notices.length?'upstream-notices-copied':'notice-text-not-found-in-package'});
+}
+const model=path.join(ml,'lcnet100_h_e_bifpn_256_fp32.onnx');
+const modelLicense=path.join(ml,'DocAligner-LICENSE.txt');
+inventory.push({component:'DocAligner model',sha256:crypto.createHash('sha256').update(fs.readFileSync(model)).digest('hex'),
+ licenseFile:'../docfix-ml/DocAligner-LICENSE.txt',licenseSha256:crypto.createHash('sha256').update(fs.readFileSync(modelLicense)).digest('hex'),
+ status:'upstream-model-license-text-copied'});
+fs.writeFileSync(path.join(noticeRoot,'inventory.json'),JSON.stringify({
+  scope:'Direct bundled engines and model; not a legal compatibility opinion or complete transitive dependency audit',
+  components:inventory
+},null,2));
+console.log('DOCFIX_NOTICE_INVENTORY',JSON.stringify(inventory.map(x=>({package:x.package||x.component,version:x.version,declaredLicense:x.declaredLicense,status:x.status}))));
