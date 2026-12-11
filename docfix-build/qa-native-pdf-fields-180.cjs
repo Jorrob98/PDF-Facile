@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const read=f=>fs.readFileSync(path.join(__dirname,'app',f),'utf8'),html=read('index.html'),ocr=read('ocr-max.js');
+const clip=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j);};
+const extract=new Function(clip(html,'function embeddedPdfText(','function textRotation(')+';return embeddedPdfText;')();
+const fields=new Function(clip(ocr,'function businessFields(','function validatedFields(')+';return businessFields;')();
+const fragments=[{str:'VENDITORE:'},{str:'ESEMPIO A',hasEOL:true},{str:'ACQUIRENTE:'},{str:'ESEMPIO B',hasEOL:true},{str:'RAGIONE SOCIALE:'},{str:'SOCIETA ESEMPIO SRL',hasEOL:true}];
+const text=extract(fragments);
+assert.equal(text,'VENDITORE: ESEMPIO A\nACQUIRENTE: ESEMPIO B\nRAGIONE SOCIALE: SOCIETA ESEMPIO SRL');
+assert.deepEqual(fields(text).map(x=>[x.name,x.value]),[['Venditore','ESEMPIO A'],['Acquirente','ESEMPIO B'],['Denominazione / ragione sociale','SOCIETA ESEMPIO SRL']]);
+assert.equal(extract([{str:'A\r\nB\rC\nD',hasEOL:true},{str:'E'}]),'A\nB\nC\nD\nE');
+assert.equal(extract([null,{hasEOL:true},{str:'A'},{str:'B'},{str:''}]),'A B');
+assert.deepEqual(fields('VENDITORE: ESEMPIO A ACQUIRENTE: ESEMPIO B'),[]);
+assert.deepEqual(fields('CEDENTE: ESEMPIO A\nVENDITORE: ESEMPIO B'),[]);
+assert.deepEqual(fields('RAGIONE SOCIALE: ESEMPIO SRL PARTITA IVA: 00000000000'),[]);
+assert.deepEqual(fields('DENOMINAZIONE COMMERCIALE: ESEMPIO AUTO').map(x=>x.value),['ESEMPIO AUTO']);
+assert.ok(html.includes('embeddedText:embeddedPdfText(items)'));
+console.log('PASS native PDF line preservation and ambiguous business-field rejection');
