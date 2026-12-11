@@ -41,7 +41,9 @@
     ![3,4,5,6].includes(e.splitCount)||!quad(e.sourceQuad)||!quad(e.cardRecoveryAnchor)||signature(e.sourceQuad)!==signature(e.cardRecoveryAnchor))return null;
   const group=entries.filter(x=>x?.sourceIndex===e.sourceIndex);
   if(!Number.isInteger(e.sourceIndex)||group.length!==e.splitCount||!group.includes(e)||group.some(x=>x.original!==e.original||x.splitCount!==e.splitCount||!Number.isInteger(x.splitSlot)||x.splitSlot<0||x.splitSlot>=e.splitCount||!quad(x.cardRecoveryAnchor)||x.manualSplitPair||x.contactGroup)||new Set(group.map(x=>x.splitSlot)).size!==group.length||new Set(group.map(x=>signature(x.cardRecoveryAnchor))).size!==group.length)return null;
-  const neighbours=group.filter(x=>x!==e).map(x=>quad(x.sourceQuad)?x.sourceQuad:x.cardRecoveryAnchor);
+  const others=group.filter(x=>x!==e);
+  if(others.some(x=>x.pageProtected||x.singleNearFrameProtected||!quad(x.sourceQuad)))return null;
+  const neighbours=others.map(x=>x.sourceQuad);
   if(neighbours.some(q=>!disjoint(e.sourceQuad,q)))return null;
   const samples=load(storage).sort((a,b)=>a-b),mid=samples[Math.floor(samples.length/2)];
   const pad=samples.length>=3&&samples.filter(x=>Math.abs(x-mid)<=.006).length>=Math.ceil(samples.length*.75)?mid:0;
