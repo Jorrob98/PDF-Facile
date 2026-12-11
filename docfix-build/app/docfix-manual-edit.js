@@ -20,5 +20,46 @@
   }catch{return false;}
   finally{if(!success&&result&&result!==source&&result!==previous&&result!==e.original)result.width=result.height=1;}
  }
- return Object.freeze({commit});
+ // Learn only small, symmetric outward margins from explicitly confirmed
+ // edits. Persist anonymous bounded numbers, never photos, text, file names,
+ // source coordinates or identities. These are review suggestions only.
+ const key='docfix_review_padding_v1';
+ const quad=q=>Array.isArray(q)&&q.length===4&&Array.from(q).every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1)&&q.every((p,i)=>{
+  const b=q[(i+1)%4],c=q[(i+2)%4];return (b.x-p.x)*(c.y-b.y)-(b.y-p.y)*(c.x-b.x)>.004;
+ });
+ const signature=q=>q.map(p=>p.x.toFixed(5)+','+p.y.toFixed(5)).join(';');
+ const center=q=>({x:q.reduce((n,p)=>n+p.x,0)/4,y:q.reduce((n,p)=>n+p.y,0)/4});
+ const expand=(q,pad)=>{const c=center(q);return q.map(p=>({x:c.x+(p.x-c.x)*(1+2*pad),y:c.y+(p.y-c.y)*(1+2*pad)}));};
+ const bounds=q=>({l:Math.min(...q.map(p=>p.x)),r:Math.max(...q.map(p=>p.x)),t:Math.min(...q.map(p=>p.y)),b:Math.max(...q.map(p=>p.y))});
+ const disjoint=(a,b)=>{a=bounds(a);b=bounds(b);return a.r<=b.l||b.r<=a.l||a.b<=b.t||b.b<=a.t;};
+ function load(storage){
+  try{const x=JSON.parse(storage?.getItem(key)||'[]');return Array.isArray(x)&&x.length<=12&&Array.from(x).every(v=>Number.isFinite(v)&&v>=.003&&v<=.035)?x:[];}catch{return [];}
+ }
+ function resetPadding(storage){try{storage?.removeItem(key);}catch{}}
+ function reviewSuggestion(e,entries,storage){
+  if(!e||!e.original||!Array.isArray(entries)||e.kind!=='raster'||e.manualPending!==true||e.pageProtected||e.singleNearFrameProtected||e.manualSplitPair||e.contactGroup||
+    ![3,4,5,6].includes(e.splitCount)||!quad(e.sourceQuad)||!quad(e.cardRecoveryAnchor)||signature(e.sourceQuad)!==signature(e.cardRecoveryAnchor))return null;
+  const group=entries.filter(x=>x?.sourceIndex===e.sourceIndex);
+  if(!Number.isInteger(e.sourceIndex)||group.length!==e.splitCount||!group.includes(e)||group.some(x=>x.original!==e.original||x.splitCount!==e.splitCount||!Number.isInteger(x.splitSlot)||x.splitSlot<0||x.splitSlot>=e.splitCount||!quad(x.cardRecoveryAnchor)||x.manualSplitPair||x.contactGroup)||new Set(group.map(x=>x.splitSlot)).size!==group.length||new Set(group.map(x=>signature(x.cardRecoveryAnchor))).size!==group.length)return null;
+  const neighbours=group.filter(x=>x!==e).map(x=>quad(x.sourceQuad)?x.sourceQuad:x.cardRecoveryAnchor);
+  if(neighbours.some(q=>!disjoint(e.sourceQuad,q)))return null;
+  const samples=load(storage).sort((a,b)=>a-b),mid=samples[Math.floor(samples.length/2)];
+  const pad=samples.length>=3&&samples.filter(x=>Math.abs(x-mid)<=.006).length>=Math.ceil(samples.length*.75)?mid:0;
+  const proposed=pad?expand(e.sourceQuad,pad):e.sourceQuad;
+  const learned=pad>0&&quad(proposed)&&neighbours.every(q=>disjoint(proposed,q));
+  return {quad:(learned?proposed:e.sourceQuad).map(p=>({...p})),base:e.sourceQuad.map(p=>({...p})),learned};
+ }
+ function recordPadding(suggestion,confirmed,storage){
+  if(!suggestion||!quad(suggestion.base)||!quad(suggestion.quad)||!quad(confirmed))return false;
+  const base=suggestion.base,c=center(base),sizes=base.map((p,i)=>{
+   const x=p.x-c.x,y=p.y-c.y,d=x*x+y*y,q=confirmed[i];return ((q.x-c.x)*x+(q.y-c.y)*y)/d;
+  });
+  const factor=sizes.reduce((a,b)=>a+b,0)/4,pad=(factor-1)/2;
+  if(!Number.isFinite(pad)||pad<.003||pad>.035)return false;
+  const expected=expand(base,pad);
+  if(expected.some((p,i)=>Math.hypot(p.x-confirmed[i].x,p.y-confirmed[i].y)>.0025))return false;
+  if(confirmed.every((p,i)=>Math.hypot(p.x-suggestion.quad[i].x,p.y-suggestion.quad[i].y)<.002))return false;
+  try{if(!storage?.setItem)return false;storage.setItem(key,JSON.stringify([...load(storage),Math.round(pad*10000)/10000].slice(-12)));return true;}catch{return false;}
+ }
+ return Object.freeze({commit,reviewSuggestion,recordPadding,resetPadding});
 });
