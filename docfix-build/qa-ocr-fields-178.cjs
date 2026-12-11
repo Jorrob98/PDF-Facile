@@ -29,5 +29,5 @@ assert.ok(!f.validatedFields(m,{type:'du'}).some(x=>x.source==='mrz-check-digits
 assert.deepEqual(f.businessFields('VENDITORE: ESEMPIO A\nACQUIRENTE: ESEMPIO B\nDENOMINAZIONE COMMERCIALE: TEST AUTO').map(x=>[x.name,x.value]),[['Venditore','ESEMPIO A'],['Acquirente','ESEMPIO B'],['Denominazione commerciale','TEST AUTO']]);
 assert.deepEqual(f.businessFields('VENDITORE: ESEMPIO A\nVENDITORE: ESEMPIO B'),[]);
 assert.deepEqual(f.businessFields('ESEMPIO A\nESEMPIO B'),[]);
-assert.ok(src.includes('validatedFields(final.text,entry.ocrResult.documentHint)'));
+assert.ok(src.includes('validatedFields(final.text,result.documentHint)'));
 console.log('PASS 128 omocodia variants, checksum rejection, strict TD1 and explicit role extraction');
