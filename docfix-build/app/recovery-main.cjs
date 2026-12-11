@@ -8,6 +8,29 @@ const {validate:validatePdfPlan,isPdf}=require('./recovery-pdf-plan.js');
 const MAX_FILE=45*1024*1024,MAX_TOTAL=100*1024*1024,MAX_FILES=12,TTL=24*3600*1000;
 const validHash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+// Keep original bytes and legacy metadata readable by releases whose
+// card-plan validator accepts only two or three cards. Store the complete
+// cross-file order as optional authenticated metadata, never plaintext.
+// Older versions ignore the optional metadata and recover originals only.
+function encodeCompatibleItems(items){
+ const extended=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>3);
+ return extended?items.map(x=>{
+  const {pdfPlan,...original}=x;
+  return pdfPlan?{...original,extendedPdfPlan:pdfPlan}:original;
+ }):items;
+}
+function decodeCompatibleItems(items){
+ if(!Array.isArray(items))return items;
+ const hasExtended=items.some(x=>x?.extendedPdfPlan!=null);
+ if(!hasExtended)return items;
+ if(items.some(x=>x?.pdfPlan!=null))throw Error('Metadati ripristino incompatibili');
+ if(!items.some(x=>x?.extendedPdfPlan?.kind==='cards'&&x.extendedPdfPlan.count>3))throw Error('Piano esteso non valido');
+ return Array.from(items,x=>{
+  if(!x)return x;
+  const {extendedPdfPlan,...original}=x;
+  return extendedPdfPlan==null?original:{...original,pdfPlan:extendedPdfPlan};
+ });
+}
 function createVault(dir,{available,seal,unseal,now=Date.now}){
  const keyFile=path.join(dir,'key.bin'),manifestFile=path.join(dir,'draft.bin'),objects=path.join(dir,'objects');
  let key=null;
@@ -81,7 +104,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
   if(now()-draft.time>TTL){
    await clear();return {available:true,items:[]};
   }
-  return {available:true,time:draft.time,items:validList(draft.items)};
+  return {available:true,time:draft.time,items:validList(decodeCompatibleItems(draft.items))};
  }
  async function store(bytes){
   if(!(bytes instanceof ArrayBuffer)&&!ArrayBuffer.isView(bytes))throw Error('Dati di ripristino non validi');
@@ -112,7 +135,7 @@ function createVault(dir,{available,seal,unseal,now=Date.now}){
    finally{if(data)data.fill(0);}
    checked.set(x.hash,x.size);
   }
-  await atomic(manifestFile,encrypt(Buffer.from(JSON.stringify({time:now(),items:out})),k));
+  await atomic(manifestFile,encrypt(Buffer.from(JSON.stringify({time:now(),items:encodeCompatibleItems(out)})),k));
   const live=new Set(out.map(x=>x.hash+'.bin'));
   // The new manifest is already committed. A failed cleanup must not
   // report a failed checkpoint or delete any live object.
