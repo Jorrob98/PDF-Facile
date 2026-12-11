@@ -611,6 +611,21 @@ function td1Fields(m){
  {name:'Nascita (MRZ AAMMGG)',value:m.birth,confidence:.90,source:'mrz-check-digits'},
  {name:'Scadenza (MRZ AAMMGG)',value:m.expiry,confidence:.90,source:'mrz-check-digits'}]:[];
 }
+// Keep raw OCR available, but remove a validated label when distinct
+// checksum-valid values disagree between preprocessing passes.
+function resolveVerifiedFields(fields,results,errors,zone=null){
+ const codes=new Set(),mrzs=new Set();
+ for(const r of results||[]){
+  for(const cf of fiscalCandidates(r?.text))codes.add(cf);
+  const m=validatedTD1(r?.text);if(m)mrzs.add(JSON.stringify(m));
+ }
+ if(zone)mrzs.add(JSON.stringify(zone));
+ const cfConflict=codes.size>1,mrzConflict=mrzs.size>1;
+ if(cfConflict)errors.push('Codici fiscali discordanti nelle letture OCR: controlla il documento originale.');
+ if(mrzConflict)errors.push('Dati MRZ discordanti nelle letture OCR: controlla il documento originale.');
+ return fields.filter(f=>!(cfConflict&&['cf-checksum','cf-consensus'].includes(f.source))&&
+   !(mrzConflict&&f.source==='mrz-check-digits'));
+}
 async function analyzeEntry(entry,force=false){
  if(!entry?.processed||host()?.indexOf?.(entry)<0)return;
  if(entry.embeddedText&&entry.embeddedText.length>=20&&!force){
@@ -648,7 +663,7 @@ async function analyzeEntry(entry,force=false){
   const extraCf=consensusFiscalFields(local.results,result.documentHint);
   const m=await recoverTd1Zone(entry,local,result.documentHint,current);
   if(!current())return;
-  result.structuredFields=mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields);
+  result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m);
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
   entry.ocrResult=result;
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
