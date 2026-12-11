@@ -1597,9 +1597,12 @@ function preserveFullA4Page(original,force=false){
 async function normalizeRaster(original,{skipPageGuard=false}={}){
  const completePage=skipPageGuard?null:preserveFullA4Page(original);
  if(completePage)return completePage;
- const norm=await photoNormalize(original);let processed=norm.processed,rotation=0;
+ const norm=await photoNormalize(original);let processed=norm.processed,rotation=0,retained=null;
+ const scratch=new Set();const own=c=>{if(c&&c!==original)scratch.add(c);return c;};own(processed);
+ try{
  if(norm.previewOnly){
   const q=qualityAudit(processed,norm.sourceQuad);
+  retained=processed;
   return {processed,rotation:0,review:true,manualPending:true,visualProvisional:true,
    cropVerified:false,geometryReview:true,orientationReview:true,
    qualityReview:q.review,qualityIssues:q.issues,qualityMetrics:q.metrics,
@@ -1617,16 +1620,16 @@ async function normalizeRaster(original,{skipPageGuard=false}={}){
  if(before.trustworthy&&!mrz.trustworthy&&processed!==original&&!norm.overPaper){
   processed=original;mrz=before;preservedSource=true;
  }
- if(mrz.trustworthy){rotation=mrz.angle;processed=rotate(processed,rotation);}
+ if(mrz.trustworthy){rotation=mrz.angle;processed=own(rotate(processed,rotation));}
  // G1: never trim again after a perspective crop: that deletes MRZ and card edges.
  const visualTurn=norm.overPaper&&!mrz.trustworthy?portraitCieTurn(processed):0;
  const osd=mrz.trustworthy?{angle:0,review:false,trustworthy:true}:visualTurn?{angle:0,review:true,trustworthy:false}:await inferTextOrientation(processed);
- if(!mrz.trustworthy&&osd.trustworthy&&osd.angle){processed=rotate(processed,osd.angle);rotation=(rotation+osd.angle)%360;}
- if(visualTurn){processed=rotate(processed,visualTurn);rotation=(rotation+visualTurn)%360;}
+ if(!mrz.trustworthy&&osd.trustworthy&&osd.angle){processed=own(rotate(processed,osd.angle));rotation=(rotation+osd.angle)%360;}
+ if(visualTurn){processed=own(rotate(processed,visualTurn));rotation=(rotation+visualTurn)%360;}
  // Full-card WhatsApp images must also reach the physical-edge detector.
  const possibleLicence=norm.licenceRear||(!norm.overPaper&&window.DocFixLicenceFinish?.isLicenceMaterial?.(processed));
  const licenceFinish=possibleLicence?window.DocFixLicenceFinish?.correct?.(processed):null;
- if(licenceFinish?.applied)processed=licenceFinish.canvas;
+ if(licenceFinish?.applied)processed=own(licenceFinish.canvas);
  const geometryReview=(norm.review||preservedSource)&&licenceFinish?.verified!==true;
  const orientationReview=!mrz.trustworthy&&!osd.trustworthy&&(norm.cardLikely||textLines(processed).vertical);
  const sourceQuad=preservedSource||licenceFinish?.applied?null:norm.sourceQuad,quality=qualityAudit(processed,sourceQuad),qualityReview=quality.review;
@@ -1639,7 +1642,9 @@ async function normalizeRaster(original,{skipPageGuard=false}={}){
  const approved=licenceFinish?.verified===true||norm.physicallyVerified===true;
  const changed=(norm.processed!==original&&!preservedSource)||licenceFinish?.applied===true;
  const unsafePreview=changed&&geometryReview&&!approved;
+ retained=processed;
  return {processed,rotation,review,cropVerified:unsafePreview?false:licenceFinish?.applied?licenceFinish.verified:(norm.overPaper?norm.physicallyVerified:undefined),manualPending:unsafePreview,geometryReview,orientationReview,qualityReview,qualityIssues:quality.issues,qualityMetrics:quality.metrics,cropped:changed&&!unsafePreview,sourceQuad,how};
+ }finally{for(const c of scratch)if(c!==retained)c.width=c.height=1;}
 }
 function quadBounds(q){const xs=q.map(p=>p.x),ys=q.map(p=>p.y);return {x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)}}
 function quadCardRatio(q,w,h){const p=q.map(z=>({x:z.x*w,y:z.y*h})),d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),ww=(d(p[0],p[1])+d(p[2],p[3]))/2,hh=(d(p[1],p[2])+d(p[3],p[0]))/2;return Math.max(ww,hh)/Math.max(1,Math.min(ww,hh))}
