@@ -307,7 +307,10 @@ function businessFields(text){
   ['Denominazione commerciale',/^DENOMINAZIONE\s+COMMERCIALE\s*[:\-]\s*(.+)$/i]
  ];
  for(const [name,re] of rules){
-  const values=[...new Set(lines.map(l=>re.exec(l)?.[1]?.trim()).filter(v=>v&&v.length<=120&&/[A-ZÀ-Ü]/i.test(v)))];
+  const anotherLabel=/(?:^|\s)(?:VENDITORE|CEDENTE|ACQUIRENTE|CESSIONARIO|DENOMINAZIONE(?:\s+(?:SOCIALE|COMMERCIALE))?|RAGIONE\s+SOCIALE|CODICE\s+FISCALE|PARTITA\s+IVA|SEDE\s+LEGALE)\s*[:\-]/i;
+  const raw=lines.map(l=>re.exec(l)?.[1]?.trim()).filter(Boolean);
+  if(raw.some(v=>anotherLabel.test(v)))continue;
+  const values=[...new Set(raw.filter(v=>v.length<=120&&/[A-ZÀ-Ü]/i.test(v)))];
   if(values.length===1)out.push({name,value:values[0],confidence:.68,source:'ocr-label-explicit'});
  }
  return out;
