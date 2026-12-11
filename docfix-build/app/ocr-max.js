@@ -552,7 +552,7 @@ async function analyzeEntry(entry,force=false){
   if(!current())return;
   const final={provider:'tesseract',text:local.best.text,confidence:clamp(local.best.confidence/100,0,1),score:local.best.score,signals:signals(local.best.text)};
   const candidates=[final],errors=[];
-  entry.ocrResult={
+  const result={
    text:String(final.text||'').trim(),
    confidence:clamp(Number(final.confidence)||0,0,1),
    score:clamp(Number(final.score)||Number(final.confidence)||0,0,1),
@@ -564,11 +564,12 @@ async function analyzeEntry(entry,force=false){
    permitIdentifier:permit?.identifier||null,
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
-  const extraCf=consensusFiscalFields(local.results,entry.ocrResult.documentHint);
-  const m=await recoverTd1Zone(entry,local,entry.ocrResult.documentHint,current);
+  const extraCf=consensusFiscalFields(local.results,result.documentHint);
+  const m=await recoverTd1Zone(entry,local,result.documentHint,current);
   if(!current())return;
-  entry.ocrResult.structuredFields=mergeDisplayFields([...validatedFields(final.text,entry.ocrResult.documentHint),...extraCf,...td1Fields(m)],entry.ocrResult.structuredFields);
-  entry.ocrResult.pairingEvidence=pairingEvidence(local.results,entry.ocrResult.documentHint,entry.ocrResult.permitIdentifier);
+  result.structuredFields=mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields);
+  result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
+  entry.ocrResult=result;
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
  }catch(e){
   console.error('OCR MAX',e);if(current()){entry.ocrState='bad';entry.ocrError=String(e?.message||e);}
