@@ -31,18 +31,21 @@ module.exports=(async()=>{
  // Exercise the current renderer handlers and the real atomic editor
  // module rather than matching obsolete inline assignment strings.
  const manual=require('./app/docfix-manual-edit.js');
- const start=src.indexOf('function commitEditor(mode){'),end=src.indexOf('function sameSelectedFile',start);
+ const start=src.indexOf('function commitEditor(mode,next=false){'),end=src.indexOf('function sameSelectedFile',start);
  assert.ok(start>=0&&end>start,'current editor handlers present');
- function editFixture(mode,fail=false,split=false){
+ function editFixture(mode,fail=false,split=false,next=false){
   const original={width:1200,height:1600},previous={width:840,height:540};
   const entry={kind:'raster',original,processed:previous,rotation:0,manualPending:true,cropVerified:false,geometryReview:true,review:true,manualSplitPair:split};
   const source={width:1600,height:1200},scratch={width:840,height:540};
-  const buttons={},alerts=[],events=[];let saves=0,closes=0,repaints=0;
+  const buttons={},alerts=[],events=[],opened=[];let saves=0,closes=0,repaints=0;
+  const second={original:{width:1200,height:1600},processed:{width:840,height:540},manualPending:true};
+  const pages=[entry,second];
+  const nextCrop=new Function(src.slice(src.indexOf('function nextPendingCrop('),src.indexOf('function openCorrection('))+';return nextPendingCrop;')();
   const win={DocFixManualEdit:manual,DocFixScanner:{validQuad:mock.DocFixScanner.validQuad,process:()=>scratch}};
-  const run=new Function('window','editIndex','busy','exporting','emergencyExporting','entries','editSource','editRotation','editQuad','rotatedQuad','qualityAudit','lastPdfSize','saveManualRecovery','closeCorrection','repaint','document','CustomEvent','alert','$',
-    src.slice(start,end)+';return commitEditor;')(win,0,false,false,false,[entry],source,90,quad,q=>q,()=>{if(fail)throw Error('quality failure');return {review:false,issues:[]}},null,()=>{saves++},()=>{closes++},()=>{repaints++},{dispatchEvent:e=>events.push(e)},function(name,options){this.name=name;this.detail=options.detail},m=>alerts.push(m),id=>buttons[id]||(buttons[id]={}));
+  const run=new Function('window','editIndex','busy','exporting','emergencyExporting','entries','editSource','editRotation','editQuad','rotatedQuad','qualityAudit','lastPdfSize','saveManualRecovery','closeCorrection','repaint','document','CustomEvent','alert','$','nextPendingCrop','openCorrection',
+    src.slice(start,end)+';return commitEditor;')(win,0,false,false,false,pages,source,90,quad,q=>q,()=>{if(fail)throw Error('quality failure');return {review:false,issues:[]}},null,()=>{saves++},()=>{closes++},()=>{repaints++},{dispatchEvent:e=>events.push(e)},function(name,options){this.name=name;this.detail=options.detail},m=>alerts.push(m),id=>buttons[id]||(buttons[id]={}),nextCrop,i=>opened.push(i));
   assert.equal(typeof run,'function');
-  buttons[mode==='crop'?'edit-apply':'edit-full'].onclick();
+  buttons[next?'edit-next':mode==='crop'?'edit-apply':'edit-full'].onclick();
   if(fail||split&&mode==='full'){
    assert.equal(entry.manualPending,true);assert.equal(entry.processed,previous);assert.equal(saves,0);assert.equal(closes,0);assert.equal(alerts.length,1);
    if(fail&&mode==='crop')assert.equal(scratch.width,1);
@@ -51,8 +54,9 @@ module.exports=(async()=>{
    assert.equal(entry.sourceQuad,mode==='crop'?quad:null);assert.equal(saves,1);assert.equal(closes,1);assert.equal(repaints,1);assert.equal(events.length,1);
   }
   assert.equal(original.width,1200);assert.equal(previous.width,840);
+  assert.deepEqual(opened,next&&!fail?[1]:[]);assert.equal(second.manualPending,true);assert.equal(second.processed.width,840);
  }
- editFixture('full');editFixture('crop');editFixture('crop',true);editFixture('full',true);editFixture('full',false,true);
+ editFixture('full');editFixture('crop');editFixture('crop',true);editFixture('full',true);editFixture('full',false,true);editFixture('crop',false,false,true);editFixture('crop',true,false,true);
  const eStart=src.indexOf('async function exportPdf(){'),eEnd=src.indexOf('// Emergency save is deliberately independent',eStart);
  const emergencyStart=src.indexOf('async function saveAvailablePages(){');
  const emergencyEnd=src.indexOf("$('download-ready').onclick",emergencyStart);
