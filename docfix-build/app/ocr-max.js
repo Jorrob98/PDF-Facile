@@ -446,13 +446,72 @@ function directionalLightRGBA(d,w,h){
  }
  return {axis:a.vertical?'rows':'columns',score:a.score};
 }
+// OCR-only attenuation of narrow coherent scanner bands. A scanline is
+// eligible only when its residual agrees across almost the entire page,
+// the flanking background agrees, and the affected band is very narrow.
+// Do not interpolate characters or change the source/exported photograph.
+function scannerStripeRGBA(d,w,h){
+ if(!d||!Number.isInteger(w)||!Number.isInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4)return null;
+ const median=xs=>{xs.sort((a,b)=>a-b);return xs[Math.floor(xs.length/2)];};
+ const lum=i=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
+ const neutral=i=>d[i+3]===255&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<=24;
+ function axis(rows){
+  const n=rows?h:w,m=rows?w:h,idx=(v,u)=>(rows?v*w+u:u*w+v)*4;
+  const residual=new Float32Array(n);
+  for(let v=6;v<n-6;v++){
+   const sections=[];
+   for(let q=0;q<8;q++){
+    const deltas=[];let count=0;
+    const start=Math.floor(q*m/8),end=Math.floor((q+1)*m/8);
+    for(let u=start;u<end;u+=3){
+     count++;const i=idx(v,u),a=idx(v-5,u),b=idx(v+5,u);
+     if(!neutral(i)||!neutral(a)||!neutral(b))continue;
+     const l=lum(i),left=lum(a),right=lum(b);
+     if(left<160||right<160||Math.abs(left-right)>12||l<105||l>245)continue;
+     deltas.push((left+right)/2-l);
+    }
+    if(deltas.length>=Math.max(3,Math.ceil(count*.70)))sections.push(median(deltas));
+   }
+   if(sections.length<7)continue;
+   const votes=sections.filter(x=>x>=16&&x<=65);
+   if(votes.length<7)continue;
+   const mid=median(votes);
+   if(votes.some(x=>Math.abs(x-mid)>10))continue;
+   residual[v]=mid;
+  }
+  const bands=[];
+  for(let i=6;i<n-6;i++){
+   if(!residual[i])continue;
+   const first=i;while(i+1<n-6&&residual[i+1])i++;
+   if(i-first+1>4)return null;
+   // A narrow line must have quiet flanks on either side.
+   if((first>6&&residual[first-2])||(i+2<n-6&&residual[i+2]))return null;
+   bands.push([first,i]);
+  }
+  if(!bands.length||bands.length>3)return null;
+  return {rows,bands,residual,idx,across:m};
+ }
+ const a=axis(true),b=axis(false);
+ // Conflicting axes may be a printed grid: abstain.
+ if(!!a===!!b)return null;
+ const z=a||b;let changed=0;
+ for(const [first,last] of z.bands)for(let v=first;v<=last;v++)for(let u=0;u<z.across;u++){
+  const i=z.idx(v,u),left=z.idx(v-5,u),right=z.idx(v+5,u);
+  if(!neutral(i)||!neutral(left)||!neutral(right))continue;
+  const l=lum(i),x=lum(left),y=lum(right),delta=(x+y)/2-l;
+  if(l<105||l>245||Math.min(x,y)<160||Math.abs(x-y)>12||Math.abs(delta-z.residual[v])>12)continue;
+  const add=Math.min(32,Math.round(delta*.8),255-Math.max(d[i],d[i+1],d[i+2]));
+  if(add>0){d[i]+=add;d[i+1]+=add;d[i+2]+=add;changed++;}
+ }
+ return changed?{axis:z.rows?'rows':'columns',bands:z.bands.length,changed}:null;
+}
 function directionalRescue(source){
  const scale=Math.min(1,2400/Math.max(source.width,source.height));
  const c=makeCanvas(source,source.width*scale,source.height*scale);
  let keep=false;
  try{
   const g=c.getContext('2d',{willReadFrequently:true}),img=g.getImageData(0,0,c.width,c.height);
-  if(!directionalLightRGBA(img.data,c.width,c.height))return null;
+  if(!directionalLightRGBA(img.data,c.width,c.height)&&!scannerStripeRGBA(img.data,c.width,c.height))return null;
   g.putImageData(img,0,0);keep=true;return c;
  }finally{if(!keep&&c!==source)c.width=c.height=1;}
 }
