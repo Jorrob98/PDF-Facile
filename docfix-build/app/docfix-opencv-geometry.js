@@ -47,7 +47,7 @@
   // An inner portrait, barcode or printed rectangle is not a second card.
   // Remove only candidates actually contained by a larger consensus outline.
   const outer=accepted.filter(a=>!accepted.some(b=>a!==b&&area(b.quad)>area(a.quad)*1.25&&overlap(a.quad,b.quad).contain>.97));
-  if(!outer.length||outer.length>4)return [];
+  if(!outer.length||outer.length>6)return [];
   for(let i=0;i<outer.length;i++)for(let j=i+1;j<outer.length;j++)
    if(overlap(outer[i].quad,outer[j].quad).contain>.025)return [];
   // A strong unmatched conflicting contour means uncertain count: preserve source.
@@ -235,7 +235,7 @@
         if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&cv.contourArea(contour)/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
        }finally{contour.delete();}
       }
-      if(boxes.length>=2&&boxes.length<=4){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
+      if(boxes.length>=2&&boxes.length<=6){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
      }finally{kernel.delete();contours.delete();hierarchy.delete();}
     }
    }
