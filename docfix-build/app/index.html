@@ -3275,7 +3275,13 @@ function confirmPermitOrientation(entry,expected,replacement,angle){
   status(plan.pairs+' coppie fronte/retro abbinate con OCR locale · ordine PDF aggiornato.');
   return true;
  }
- window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:()=>repaint(),isBusy:()=>busy||processing||exporting,confirmPermitOrientation,onOcrComplete:autoPairVerifiedCards});
+ // OCR state changes affect only the small OCR badges. Avoid destroying
+ // the page cards, open menus and keyboard focus on every OCR pass.
+ function refreshOcrBadges(){
+  if(cards.children.length!==entries.length){repaint();return;}
+  document.dispatchEvent(new CustomEvent('docfix:repaint',{detail:{entries:entries.slice()}}));
+ }
+ window.DocFixOcrHost=Object.freeze({entries:()=>entries.slice(),indexOf:e=>entries.indexOf(e),repaint:refreshOcrBadges,isBusy:()=>busy||processing||exporting,confirmPermitOrientation,onOcrComplete:autoPairVerifiedCards});
 // The *only* editing panel, hidden until someone explicitly requests it.
 let editIndex=-1,editRotation=0,editQuad=null,editSource=null;
 // Rotate a selection with the photo, preserving its four physical corners.
