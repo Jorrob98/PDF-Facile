@@ -14,21 +14,25 @@ const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 // Older versions ignore the optional metadata and recover originals only.
 function encodeCompatibleItems(items){
  const extended=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>3);
+ const large=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>4);
+ const key=large?'extendedPdfPlanV2':'extendedPdfPlan';
  return extended?items.map(x=>{
   const {pdfPlan,...original}=x;
-  return pdfPlan?{...original,extendedPdfPlan:pdfPlan}:original;
+  return pdfPlan?{...original,[key]:pdfPlan}:original;
  }):items;
 }
 function decodeCompatibleItems(items){
  if(!Array.isArray(items))return items;
- const hasExtended=items.some(x=>x?.extendedPdfPlan!=null);
- if(!hasExtended)return items;
- if(items.some(x=>x?.pdfPlan!=null))throw Error('Metadati ripristino incompatibili');
- if(!items.some(x=>x?.extendedPdfPlan?.kind==='cards'&&x.extendedPdfPlan.count>3))throw Error('Piano esteso non valido');
+ const v1=items.some(x=>x?.extendedPdfPlan!=null),v2=items.some(x=>x?.extendedPdfPlanV2!=null);
+ if(!v1&&!v2)return items;
+ if((v1&&v2)||items.some(x=>x?.pdfPlan!=null))throw Error('Metadati ripristino incompatibili');
+ const key=v2?'extendedPdfPlanV2':'extendedPdfPlan',min=v2?4:3;
+ if(!items.some(x=>x?.[key]?.kind==='cards'&&x[key].count>min))throw Error('Piano esteso non valido');
  return Array.from(items,x=>{
   if(!x)return x;
-  const {extendedPdfPlan,...original}=x;
-  return extendedPdfPlan==null?original:{...original,pdfPlan:extendedPdfPlan};
+  const {extendedPdfPlan,extendedPdfPlanV2,...original}=x;
+  const plan=v2?extendedPdfPlanV2:extendedPdfPlan;
+  return plan==null?original:{...original,pdfPlan:plan};
  });
 }
 function createVault(dir,{available,seal,unseal,now=Date.now}){
