@@ -2427,12 +2427,20 @@ async function makeImageEntries(file,index,total=1,meta={}){
 // converge, then each original-source perimeter must pass the stricter audit.
 // Keep all verified crops, even when another detector proposes extra regions.
 function verifyRecoveredGroup(original,group){
+ // Resample only a failed first audit on sufficiently large originals.
+ // No weaker thresholds or synthetic contrast are used as physical proof.
+ const fast=verifyRecoveredGroupAtSize(original,group,1100);
+ if(fast)return fast;
+ if(Math.max(original?.width||0,original?.height||0)<=1350)return null;
+ return verifyRecoveredGroupAtSize(original,group,1800);
+}
+function verifyRecoveredGroupAtSize(original,group,size){
  const scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor,cv=window.DocFixOpenCV;
  if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>6||
     Array.from(group).some(c=>!c?.agreement||c.independent!==true||c.matchedSides!==4||!scan.validQuad(c.quad)))return null;
  let sample=null;
  try{
-  sample=scan.resize(original,1100);
+  sample=scan.resize(original,size);
   const rgba=sample.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sample.width,sample.height).data;
   const verified=[];
   for(const c of group){
@@ -2452,6 +2460,16 @@ function verifyRecoveredGroup(original,group){
   }
   if(verified.some((a,i)=>verified.some((b,j)=>i!==j&&cv.overlap(a.quad,b.quad).contain>.005)))return null;
   if(verified.length===2&&!window.DocFixPairProof?.geometry?.(original,verified)?.ok)return null;
+  // Learning is optional and cannot establish physical verification.
+  // Recheck the expanded group against every original audited quad.
+  try{
+   const learned=window.DocFixManualEdit?.verifiedPadding?.(verified,window.localStorage);
+   if(Array.isArray(learned)&&learned.length===verified.length&&learned.every((c,i)=>
+      c?.physicallyVerified===true&&scan.validQuad(c.quad)&&verified[i].quad.every(z=>c.quad.every((a,k)=>{
+       const b=c.quad[(k+1)%4];return (b.x-a.x)*(z.y-a.y)-(b.y-a.y)*(z.x-a.x)>=-1e-7;
+      }))&&c.quad.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1))&&
+      !learned.some((a,i)=>learned.some((b,k)=>i!==k&&cv.overlap(a.quad,b.quad).contain>.005)))return learned;
+  }catch{}
   return verified;
  }catch{return null;}
  finally{if(sample&&sample!==original)sample.width=sample.height=1;}
