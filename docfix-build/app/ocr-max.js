@@ -56,7 +56,7 @@ async function startOcrWorker(factory){
 async function worker(){
  if(workerIdleTimer){clearTimeout(workerIdleTimer);workerIdleTimer=null}
  if(!workerPromise){const pending=startOcrWorker(async()=>{
-  const T=await loadTesseract();
+  const T=await boundedOcr(loadTesseract,12000);
   return T.createWorker(['ita','eng'],1,{
    legacyCore:true,legacyLang:true,
    workerPath:abs('./vendor/tesseract/worker.min.js'),
@@ -215,7 +215,7 @@ async function readPermitZones(source,hint=null){
    return {hint,identifier:la+a.slice(1)};
   }
   return {hint,identifier:null};
- }catch(error){console.warn('OCR permesso: lettura mirata non conclusiva');return {hint,identifier:null};}
+ }catch(error){if(String(error?.message||error)===OCR_TIMEOUT)throw error;console.warn('OCR permesso: lettura mirata non conclusiva');return {hint,identifier:null};}
  finally{await stopOcrWorker(w);}
 }
 async function readPermitIdentifier(source,hint){return (await readPermitZones(source,hint)).identifier;}
@@ -241,7 +241,7 @@ async function probePermit(entry,local,current){
   if(!result.hint||!current())return null;
   if(entry.processed===source&&entry.singleNearFrameProtected&&entry.orientationReview)host()?.confirmPermitOrientation?.(entry,source,source,0);
   return result;
- }catch(error){return null;}finally{if(alternate)alternate.width=alternate.height=1;}
+ }catch(error){if(String(error?.message||error)===OCR_TIMEOUT)await releaseWorkerNow();return null;}finally{if(alternate)alternate.width=alternate.height=1;}
 }
 
 // Semantic labels are informational; never change crop, page count or order.
