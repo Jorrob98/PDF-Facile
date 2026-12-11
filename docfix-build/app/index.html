@@ -2423,7 +2423,7 @@ async function makeImageEntries(file,index,total=1,meta={}){
 // Keep all verified crops, even when another detector proposes extra regions.
 function verifyRecoveredGroup(original,group){
  const scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor,cv=window.DocFixOpenCV;
- if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>4||
+ if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>6||
     Array.from(group).some(c=>!c?.agreement||c.independent!==true||c.matchedSides!==4||!scan.validQuad(c.quad)))return null;
  let sample=null;
  try{
@@ -2454,7 +2454,7 @@ function verifyRecoveredGroup(original,group){
 async function makeImageEntriesBase(file,index,total=1,meta={}){
  const entries=await makeImageEntriesPrimary(file,index,total,meta);
  const original=entries[0]?.original,mode=meta.documentMode||documentMode(),scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor;
- if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected||e.cropVerified===true)||entries.length>4)return entries;
+ if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected||e.cropVerified===true)||entries.length>6)return entries;
  let group=[];
  try{group=await window.DocFixOpenCV?.detectTextureGroups?.(original)||[];}catch(error){console.warn('DocFix: recupero regioni non disponibile',error);}
  // If the texture detector misses a pale portrait card, ask the separate
@@ -2468,15 +2468,15 @@ async function makeImageEntriesBase(file,index,total=1,meta={}){
    }
   }catch{}
  }
- if(group.length<2||group.length<entries.length||group.length>4)return entries;
+ if(group.length<2||group.length<entries.length||group.length>6)return entries;
  const refined=await vision?.proposeGroup?.(original,group);
  const agreed=refined?.length===group.length&&Array.from(refined).every(c=>c?.agreement===true);
  if(agreed)group=refined;
  const verified=agreed?verifyRecoveredGroup(original,group):null;
  if(verified)group=verified;
- // A new four-card result must pass all independent physical checks.
- // Do not replace an existing usable source with four speculative crops.
- if(group.length===4&&!verified)return entries;
+ // A new group of four to six cards must pass all independent physical checks.
+ // Provisional primary contours remain manually blocked when not verified.
+ if(group.length>=4&&!verified)return entries;
  // For same-count recovery, replace previews only if every old region
  // matches one new region and every new physical perimeter is verified.
  if(group.length===entries.length&&(!verified||!vision?.matchGroups?.(entries.map(e=>({quad:e.sourceQuad})),group,original.width,original.height)))return entries;
@@ -2972,7 +2972,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
     source:file.name,title:file.name,sourceIndex:index,loadBatch:meta.batchId??null,
     batchPos:meta.batchPos??0,batchSize:meta.batchSize??1,splitSlot:0,splitCount:1,twoUp:false,threeUp:false}];
   }
-  if(proposals.length>=1&&proposals.length<=4&&
+  if(proposals.length>=1&&proposals.length<=6&&
      proposals.every(p=>window.DocFixScanner.validQuad(p.quad)&&p.methods?.length>=2)){
    const out=[];
    try{
