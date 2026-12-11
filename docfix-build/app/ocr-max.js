@@ -450,8 +450,8 @@ function directionalLightRGBA(d,w,h){
 // eligible only when its residual agrees across almost the entire page,
 // the flanking background agrees, and the affected band is very narrow.
 // Do not interpolate characters or change the source/exported photograph.
-function scannerStripeRGBA(d,w,h){
- if(!d||!Number.isInteger(w)||!Number.isInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4)return null;
+function scannerStripeRGBA(d,w,h,maxAdd=32){
+ if(!d||!Number.isInteger(w)||!Number.isInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4||!Number.isInteger(maxAdd)||maxAdd<1||maxAdd>32)return null;
  const median=xs=>{xs.sort((a,b)=>a-b);return xs[Math.floor(xs.length/2)];};
  const lum=i=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
  const neutral=i=>d[i+3]===255&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<=24;
@@ -500,7 +500,7 @@ function scannerStripeRGBA(d,w,h){
   if(!neutral(i)||!neutral(left)||!neutral(right))continue;
   const l=lum(i),x=lum(left),y=lum(right),delta=(x+y)/2-l;
   if(l<105||l>245||Math.min(x,y)<160||Math.abs(x-y)>12||Math.abs(delta-z.residual[v])>12)continue;
-  const add=Math.min(32,Math.round(delta*.8),255-Math.max(d[i],d[i+1],d[i+2]));
+  const add=Math.min(maxAdd,Math.round(delta*.8),255-Math.max(d[i],d[i+1],d[i+2]));
   if(add>0){d[i]+=add;d[i+1]+=add;d[i+2]+=add;changed++;}
  }
  return changed?{axis:z.rows?'rows':'columns',bands:z.bands.length,changed}:null;
@@ -902,5 +902,5 @@ document.addEventListener('docfix:entry-changed',e=>{const entry=e.detail?.entry
 document.addEventListener('docfix:reset',()=>{queue=[];queuedEntries.clear();if(!running)void releaseWorkerNow()});
 document.addEventListener('docfix:repaint',e=>decorate(e.detail?.entries||[]));
 document.addEventListener('DOMContentLoaded',()=>{ensureStyle();setTimeout(refreshHeader,0);const existing=host()?.entries?.()||[];for(const e of existing)if(!e.ocrResult)enqueue(e,false);});
-window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,pairingEvidence,planMixedPairOrder,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
+window.DocFixOCRMax=Object.freeze({version:VERSION,analyzeEntry,openResult,openSettings,signals,classifyDocument,pairHints,planVerifiedPairOrder,pairingEvidence,planMixedPairOrder,scannerStripeRGBA,illuminationRescue,permitEvidence,permitMrzLine,readPermitIdentifier,readPermitZones,probePermit});
 })();
