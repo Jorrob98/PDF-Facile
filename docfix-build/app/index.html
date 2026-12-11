@@ -133,7 +133,7 @@ body{min-height:100vh;background:radial-gradient(circle at 18% -10%,#dcf6f0 0,tr
 <main><section class="intro"><div class="eyebrow">DOCUMENTI · RITAGLIO INTELLIGENTE · PDF</div><h1>Ogni documento,<br><em>come deve essere.</em></h1><p>Importa foto, tessere o PDF. DocFix sistema bordi e orientamento, ti mostra il risultato e prepara il file da salvare.</p></section>
 <details class="intake-more"><summary>Tipo di documento · facoltativo</summary><div class="source-mode"><label for="document-mode">Tipo di documenti</label><select id="document-mode" aria-label="Tipo di documenti da caricare"><option value="auto" selected>Automatico</option><option value="page">Libretti / dichiarazioni / A4 · pagina intera</option><option value="cards">Tessere · cerca documenti nella foto</option></select></div></details>
 <section id="dropzone" role="button" tabindex="0" aria-label="Carica foto o PDF" class="dropzone"><span class="upload-icon">↥</span><h2>Trascina qui foto e PDF</h2><p>Oppure selezionali dal dispositivo</p><div class="choose">+ Aggiungi foto o PDF</div><small>JPG, PNG, WebP, PDF · più file insieme · Ctrl+O per aprire · Ctrl+V per incollare una foto</small></section><input hidden id="picker" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" multiple>
-<section id="workspace" class="workspace" hidden><div class="result-header"><div><div class="eyebrow">RISULTATO</div><h2>I tuoi documenti</h2></div><span id="summary" class="pill"></span></div><p id="status" role="status" class="status" aria-live="polite"></p><div id="progress-wrap" class="progress-wrap" hidden><span id="progress-label">0%</span><div id="progress-track" role="progressbar" aria-label="Avanzamento file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="progress-bar"></div></div></div><div class="review-row"><span>Controlla le anteprime e correggi solo dove serve.</span><strong id="review-count"></strong></div><div class="batch-toolbar"><button type="button" id="add-more" class="add-more">＋ Aggiungi altre foto o PDF</button><label class="preview-size-control" for="preview-size">Anteprime <select id="preview-size"><option value="compact">Piccole</option><option value="auto" selected>Automatiche</option><option value="large">Grandi</option></select></label><details class="batch-more"><summary>Altre operazioni</summary><div><button type="button" id="reverse-files" class="add-more" hidden>↕ Inverti ordine file</button><span id="queue-count" role="status" aria-live="polite" hidden></span><button type="button" id="undo-remove" class="undo-remove" hidden>↶ Annulla eliminazione</button></div></details></div><div id="cards" class="pages"></div><div id="warnings" class="warnings" hidden></div><details class="advanced-options"><summary>Opzioni PDF</summary><div class="quality-choice"><label for="pdf-quality">Qualità del PDF</label><select id="pdf-quality" aria-label="Qualità del PDF"><option value="high" selected>Alta qualità · consigliata</option><option value="shadow">Alta qualità · attenua ombre leggere</option><option value="compact">PDF più leggero</option></select><small>Alta qualità preserva maggiormente scritte e dettagli. Attenua ombre: solo copia fotografica, correzione lieve e facoltativa; non ricostruisce testo coperto da riflessi.</small></div><div class="layout-choice"><label for="pdf-layout">Impaginazione</label><select id="pdf-layout" aria-label="Impaginazione PDF"><option value="document" selected>Forma originale del documento</option><option value="a4">A4 per stampare · documento intero centrato</option></select><small>Il PDF rispetta sempre le proporzioni e non taglia i bordi. L’opzione A4 aggiunge margini bianchi per la stampa.</small></div><div class="layout-choice"><label for="crop-engine">Motore ritaglio</label><select id="crop-engine" aria-label="Motore ritaglio"><option value="smart" selected>Preciso · verifica 4 bordi reali</option><option value="legacy">Compatibilità · motore precedente</option></select><small>La scelta vale per i prossimi documenti caricati. Con bordi incerti la foto viene conservata e puoi usare Correggi. Puoi tornare al motore precedente.</small></div></details><div class="action-bar"><button type="button" id="download" disabled class="download">↓ Scarica PDF pronto</button><button type="button" id="download-ready" hidden class="reset" title="Salva subito le pagine già elaborate, anche se manca un documento">↓ Salva pagine disponibili</button><button type="button" id="reset" class="reset">+ Nuovo documento</button></div><p id="sizes" class="sizes"></p></section>
+<section id="workspace" class="workspace" hidden><div class="result-header"><div><div class="eyebrow">RISULTATO</div><h2>I tuoi documenti</h2></div><span id="summary" class="pill"></span></div><p id="status" role="status" class="status" aria-live="polite"></p><div id="progress-wrap" class="progress-wrap" hidden><span id="progress-label">0%</span><div id="progress-track" role="progressbar" aria-label="Avanzamento file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="progress-bar"></div></div></div><div class="review-row"><span>Controlla le anteprime e correggi solo dove serve.</span><strong id="review-count"></strong></div><div class="batch-toolbar"><button type="button" id="add-more" class="add-more">＋ Aggiungi altre foto o PDF</button><label class="preview-size-control" for="preview-size">Anteprime <select id="preview-size"><option value="compact">Piccole</option><option value="auto" selected>Automatiche</option><option value="large">Grandi</option></select></label><details class="batch-more"><summary>Altre operazioni</summary><div><button type="button" id="reverse-files" class="add-more" hidden>↕ Inverti ordine file</button><span id="queue-count" role="status" aria-live="polite" hidden></span><button type="button" id="undo-remove" class="undo-remove" hidden>↶ Annulla eliminazione</button></div></details></div><div id="cards" class="pages"></div><div id="warnings" class="warnings" hidden></div><details class="advanced-options"><summary>Opzioni PDF</summary><div class="quality-choice"><label for="pdf-quality">Qualità del PDF</label><select id="pdf-quality" aria-label="Qualità del PDF"><option value="high" selected>Alta qualità · consigliata</option><option value="shadow">Alta qualità · attenua ombre leggere</option><option value="stripe">Alta qualità · attenua striature su fogli interi</option><option value="compact">PDF più leggero</option></select><small>Alta qualità preserva maggiormente scritte e dettagli. Ombre e striature: correzioni facoltative sulla copia fotografica. Striature solo su fogli interi riconosciuti, non tessere o PDF misti. Controlla il risultato: una linea grigia stampata può assomigliare a una striatura. Non ricostruisce testo coperto da riflessi.</small></div><div class="layout-choice"><label for="pdf-layout">Impaginazione</label><select id="pdf-layout" aria-label="Impaginazione PDF"><option value="document" selected>Forma originale del documento</option><option value="a4">A4 per stampare · documento intero centrato</option></select><small>Il PDF rispetta sempre le proporzioni e non taglia i bordi. L’opzione A4 aggiunge margini bianchi per la stampa.</small></div><div class="layout-choice"><label for="crop-engine">Motore ritaglio</label><select id="crop-engine" aria-label="Motore ritaglio"><option value="smart" selected>Preciso · verifica 4 bordi reali</option><option value="legacy">Compatibilità · motore precedente</option></select><small>La scelta vale per i prossimi documenti caricati. Con bordi incerti la foto viene conservata e puoi usare Correggi. Puoi tornare al motore precedente.</small></div></details><div class="action-bar"><button type="button" id="download" disabled class="download">↓ Scarica PDF pronto</button><button type="button" id="download-ready" hidden class="reset" title="Salva subito le pagine già elaborate, anche se manca un documento">↓ Salva pagine disponibili</button><button type="button" id="reset" class="reset">+ Nuovo documento</button></div><p id="sizes" class="sizes"></p></section>
 <div class="bottom"><div class="bottom-icon">♧</div><div><strong>Privacy sotto controllo</strong><span>PDF e correzioni restano sul PC. Se attivi OCR MAX Cloud, solo le immagini necessarie all’OCR vengono inviate ai provider cloud che hai configurato.</span></div></div></main>
 <footer>DocFix Desktop · Versione 1.9.34 · Gruppi 1–7 <span>by Jorrob</span></footer></div>
 <div id="editor" class="editor-overlay" hidden><div class="editor-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div class="editor-head"><div><span class="eyebrow">CORREZIONE</span><h2 id="edit-title">Pagina</h2></div><button type="button" id="edit-close" aria-label="Chiudi">×</button></div><p>Trascina i quattro angoli sul bordo reale del documento. Puoi ingrandire i punti per rifinire il ritaglio.</p><div class="editor-frame"><img id="editor-image" alt="Documento da correggere"><div id="corners" class="corners"><svg class="quad" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon id="frame-poly" points=""/></svg></div></div>
@@ -3817,12 +3817,40 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
    return true;
   }finally{try{await task.destroy();}catch{}}
  }
- async function exportRasterOffline(pages=entries,{enhance=false}={}){
+ // The original raster remains the comparison reference for the final PDF.
+ // Only explicitly selected full-page scans can receive stripe attenuation.
+ function stripePdfEligible(e){
+  const c=e?.processed;
+  return e?.kind==='raster'&&e.pageProtected===true&&!e.screenshotProtected&&!e.cropped&&!e.manualPending&&!e.geometryReview&&
+    c&&Number.isInteger(c.width)&&Number.isInteger(c.height)&&Math.min(c.width,c.height)>=128&&c.width*c.height<=6000000;
+ }
+ function stripePdfCopy(c){
+  const fn=window.DocFixOCRMax?.scannerStripeRGBA;
+  if(typeof fn!=='function')return c;
+  const out=document.createElement('canvas');out.width=c.width;out.height=c.height;
+  let keep=false;
+  try{
+   const g=out.getContext('2d',{willReadFrequently:true});g.drawImage(c,0,0);
+   const img=g.getImageData(0,0,c.width,c.height);
+   if(!fn(img.data,c.width,c.height,18))return c;
+   g.putImageData(img,0,0);keep=true;return out;
+  }finally{if(!keep)out.width=out.height=1;}
+ }
+ async function exportRasterOffline(pages=entries,{enhance=false,stripe=false}={}){
  const mode=exportLayout();
  // Only the explicit normal raster export may use the optional correction.
  // Original/emergency copies and mixed vector documents are unchanged.
  const apply=enhance===true&&pages.every(e=>e.kind==='raster');
+ const stripeApply=stripe===true&&pages.every(e=>e.kind==='raster');
+ const eligible=new Set(stripeApply?pages.filter(stripePdfEligible).map(e=>e.processed):[]);
+ // If the same canvas has different page metadata, do not modify it.
+ if(stripeApply)for(const e of pages)if(!stripePdfEligible(e))eligible.delete(e.processed);
  const encode=async c=>{
+  if(eligible.has(c)){
+   let corrected=c;
+   try{corrected=stripePdfCopy(c);return await jpegBytes(corrected);}
+   finally{if(corrected!==c)corrected.width=corrected.height=1;}
+  }
   if(!apply)return jpegBytes(c);
   let corrected=c;
   try{corrected=window.DocFixScanner.process(c,{crop:false,rotation:0,filter:'paper-shadow'},Math.max(c.width,c.height));return await jpegBytes(corrected);}
@@ -3858,10 +3886,16 @@ async function exportPdf(){
   let blob;
   const containsVector=entries.some(e=>e.kind==='vector'&&!e.cropped);
   if($('pdf-quality').value==='shadow'&&entries.some(e=>e.kind!=='raster'))note('Attenuazione ombre non applicata: conserva i PDF vettoriali o misti senza filtri.');
+  if($('pdf-quality').value==='stripe'){
+   const eligible=entries.every(e=>e.kind==='raster')?entries.filter(stripePdfEligible).length:0;
+   if(!eligible)note('Striature: nessun foglio intero idoneo; PDF senza filtro.');
+   else if(eligible!==entries.length)note('Striature: controllo solo sui '+eligible+' fogli interi idonei.');
+  }
   // A4 always uses the same containing placement, including vector previews.
   // This is displayed as an image-based print copy, not a searchable original.
   if(!containsVector||exportLayout()==='a4'){
-   blob=await exportRasterOffline(entries,{enhance:$('pdf-quality').value==='shadow'&&!containsVector});
+   if($('pdf-quality').value==='stripe')blob=await exportRasterOffline(entries,{stripe:true});
+   else blob=await exportRasterOffline(entries,{enhance:$('pdf-quality').value==='shadow'&&!containsVector});
    if(containsVector)note('Impaginazione A4: le pagine PDF importate sono state inserite come immagini, quindi il loro testo non è selezionabile.');
   }else{
    try{
