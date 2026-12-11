@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {createVault}=require('./app/recovery-main.cjs');
-const quad=(x,y)=>[{x,y},{x:x+.2,y},{x:x+.2,y:y+.2},{x,y:y+.2}];
+const norm=n=>Math.round(n*100000)/100000;
+const quad=(x,y)=>[{x,y},{x:norm(x+.2),y},{x:norm(x+.2),y:norm(y+.2)},{x,y:norm(y+.2)}];
 (async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'docfix-compat-qa-'));
  const opts={available:()=>true,seal:x=>Buffer.from(x,'hex'),unseal:x=>x.toString('hex')};
