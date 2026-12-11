@@ -777,22 +777,48 @@ async function drain(){
  // Mixed practices: only reorder a complete independently verified run
  // between immovable full-page documents. No cross-boundary matching.
  // Uncertain, unresolved or manually grouped cards block their whole run.
+ // A complete four/six-card photograph may be ordered internally, but
+ // never joined to another photograph or an incomplete selection.
+ function completePhotoPairGroup(group,all){
+  const first=group[0],count=first?.splitCount;
+  if(![4,6].includes(count)||group.length!==count||!first.original||
+     !Number.isInteger(first.sourceIndex)||first.sourceIndex<0)return null;
+  if(all.filter(e=>e.sourceIndex===first.sourceIndex).length!==count)return null;
+  const slots=new Set(),anchors=new Set(),canvases=new Set();
+  for(const e of group){
+   if(e.sourceIndex!==first.sourceIndex||e.original!==first.original||e.splitCount!==count||
+      e.manualSplitPair||e.contactGroup||e.pairGroup!=null||e.twoUp||e.threeUp||
+      !Number.isInteger(e.splitSlot)||e.splitSlot<0||e.splitSlot>=count||
+      !e.processed||e.processed===e.original||canvases.has(e.processed))return null;
+   const q=e.cardRecoveryAnchor;
+   if(!Array.isArray(q)||q.length!==4||Array.from(q).some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1))return null;
+   const key=q.map(p=>p.x.toFixed(5)+','+p.y.toFixed(5)).sort().join(';');
+   if(slots.has(e.splitSlot)||anchors.has(key))return null;
+   slots.add(e.splitSlot);anchors.add(key);canvases.add(e.processed);
+  }
+  return planVerifiedPairOrder(group);
+ }
  function planMixedPairOrder(entries){
   if(!Array.isArray(entries)||entries.length<2||entries.length>40||
      Array.from(entries).some(e=>!e)||new Set(entries).size!==entries.length)return null;
   const order=entries.map((_,i)=>i);
   const boundary=e=>e.kind==='vector'||(e.kind==='raster'&&e.pageProtected===true&&
     e.manualPending!==true&&!e.twoUp&&!e.threeUp&&Number(e.splitCount||1)===1);
+  const standalone=e=>Number(e.splitCount||1)===1&&!e.manualSplitPair&&!e.contactGroup;
   let start=0,pairs=0;
   while(start<entries.length){
-   if(boundary(entries[start])){start++;continue;}
-   let end=start+1;
-   while(end<entries.length&&!boundary(entries[end]))end++;
-   const segment=entries.slice(start,end);
-   const standalone=segment.every(e=>Number(e.splitCount||1)===1&&!e.manualSplitPair&&!e.contactGroup);
-   const plan=standalone?planVerifiedPairOrder(segment):null;
-   if(plan&&plan.order.length===segment.length){
-    for(let i=0;i<segment.length;i++)order[start+i]=start+plan.order[i];
+   const first=entries[start];if(boundary(first)){start++;continue;}
+   let end=start+1,plan=null;
+   if(standalone(first)){
+    while(end<entries.length&&!boundary(entries[end])&&standalone(entries[end]))end++;
+    plan=planVerifiedPairOrder(entries.slice(start,end));
+   }else{
+    while(end<entries.length&&!boundary(entries[end])&&!standalone(entries[end])&&
+       entries[end].sourceIndex===first.sourceIndex)end++;
+    plan=completePhotoPairGroup(entries.slice(start,end),entries);
+   }
+   if(plan&&plan.order.length===end-start){
+    for(let i=0;i<end-start;i++)order[start+i]=start+plan.order[i];
     pairs+=plan.pairs;
    }
    start=end;
