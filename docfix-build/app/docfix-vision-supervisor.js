@@ -114,7 +114,7 @@
  // predicting one quadrilateral is run separately for each bounded ROI;
  // this is not a trained multi-instance segmentation model.
  function matchGroups(a,b,w,h){
-  if(!validSize(w,h)||!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||a.length<2||a.length>4)return null;
+  if(!validSize(w,h)||!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||a.length<2||a.length>6)return null;
   if(Array.from(a).some(x=>!safe(x?.quad))||Array.from(b).some(x=>!safe(x?.quad)))return null;
   const disjoint=g=>g.every((x,i)=>g.every((y,j)=>i===j||polygon(x.quad,y.quad).contain<=.025));
   if(!disjoint(a)||!disjoint(b))return null;
@@ -144,7 +144,7 @@
   }finally{c.width=c.height=1;}
  }
  async function proposeGroup(source,regions){
-  if(!validSize(source?.width,source?.height)||!Array.isArray(regions)||regions.length<2||regions.length>4||Array.from(regions).some(r=>!safe(r?.quad)))return null;
+  if(!validSize(source?.width,source?.height)||!Array.isArray(regions)||regions.length<2||regions.length>6||Array.from(regions).some(r=>!safe(r?.quad)))return null;
   try{
    // OpenCV independently observes outer contours, region engine uses
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
