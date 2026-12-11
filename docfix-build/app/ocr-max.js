@@ -99,11 +99,15 @@ function fiscalCandidates(text){
  const found=new Set();
  const pattern=/\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/g;
  for(const x of raw.match(pattern)||[])if(cfValid(x))found.add(x);
- // Join ONLY an explicitly labelled tax-code line, not arbitrary fields.
- for(const line of raw.split(/\r?\n/)){
-  const m=/^\s*(?:CODICE\s+FISCALE|FISCAL\s+CODE)\s*[:.\-]?\s*(.+)$/.exec(line);
+ // Accept split printed codes only on a labelled line or immediately
+ // below a label without any other value. Never join arbitrary fragments.
+ const lines=raw.split(/\r?\n/);
+ for(let i=0;i<lines.length;i++){
+  const m=/^\s*(?:CODICE\s+FISCALE|FISCAL\s+CODE)\s*[:.\-]?\s*(.*)$/.exec(lines[i]);
   if(!m)continue;
-  const candidate=m[1].replace(/\s+/g,'');
+  const printed=m[1].trim()||String(lines[i+1]||'').trim();
+  if(!/^[A-Z0-9\s]+$/.test(printed))continue;
+  const candidate=printed.replace(/\s+/g,'');
   if(cfValid(candidate))found.add(candidate);
  }
  return [...found];
