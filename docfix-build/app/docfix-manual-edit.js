@@ -38,7 +38,7 @@
  function resetPadding(storage){try{storage?.removeItem(key);}catch{}}
  function reviewSuggestion(e,entries,storage){
   if(!e||!e.original||!Array.isArray(entries)||e.kind!=='raster'||e.manualPending!==true||e.pageProtected||e.singleNearFrameProtected||e.manualSplitPair||e.contactGroup||
-    ![3,4,5,6].includes(e.splitCount)||!quad(e.sourceQuad)||!quad(e.cardRecoveryAnchor)||signature(e.sourceQuad)!==signature(e.cardRecoveryAnchor))return null;
+    ![3,4,5,6,7,8].includes(e.splitCount)||!quad(e.sourceQuad)||!quad(e.cardRecoveryAnchor)||signature(e.sourceQuad)!==signature(e.cardRecoveryAnchor))return null;
   const group=entries.filter(x=>x?.sourceIndex===e.sourceIndex);
   if(!Number.isInteger(e.sourceIndex)||group.length!==e.splitCount||!group.includes(e)||group.some(x=>x.original!==e.original||x.splitCount!==e.splitCount||!Number.isInteger(x.splitSlot)||x.splitSlot<0||x.splitSlot>=e.splitCount||!quad(x.cardRecoveryAnchor)||x.manualSplitPair||x.contactGroup)||new Set(group.map(x=>x.splitSlot)).size!==group.length||new Set(group.map(x=>signature(x.cardRecoveryAnchor))).size!==group.length)return null;
   const others=group.filter(x=>x!==e);
@@ -67,7 +67,7 @@
  // independent physical audit has already approved every region.
  // Never shrink or translate any verified crop, or change group count.
  function verifiedPadding(group,storage){
-  if(!Array.isArray(group)||group.length<3||group.length>6||
+  if(!Array.isArray(group)||group.length<3||group.length>8||
     Array.from(group).some(c=>!c||c.physicallyVerified!==true||c.independent!==true||c.agreement!==true||c.matchedSides!==4||!quad(c.quad)))return group;
   const samples=load(storage).sort((a,b)=>a-b),mid=samples[Math.floor(samples.length/2)];
   if(samples.length<3||samples.filter(v=>Math.abs(v-mid)<=.006).length<Math.ceil(samples.length*.75))return group;
