@@ -123,7 +123,7 @@ function td1Date(raw){
 }
 // Strict normal-length Italian TD1 only; long numbers or uncertain dates
 // remain in raw OCR. Never infer a full birth year or authenticate a document.
-function validatedTD1(text){
+function validatedTD1(text,all=false){
  const lines=String(text||'').toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(Boolean);
  const records=new Map();
  for(let i=0;i+2<lines.length;i++){
@@ -138,7 +138,7 @@ function validatedTD1(text){
   const value={number,birth,expiry,issuer:'ITA',documentCode:a.slice(0,2)};
   records.set(JSON.stringify(value),value);
  }
- return records.size===1?[...records.values()][0]:null;
+ return all?[...records.values()]:records.size===1?[...records.values()][0]:null;
 }
 function signals(text){
  const up=String(text||'').toUpperCase().replace(/[\s.-]+/g,' ');
@@ -680,7 +680,21 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
  const c=entry?.processed;
  if(!current()||!c?.width||!c?.height||entry.cropVerified!==true||entry.geometryReview||entry.orientationReview||
     entry.manualPending||entry.pageProtected||c.width/c.height<1.35||c.width/c.height>1.92||
-    !['cie','id-td1'].includes(hint?.type)||hint.side!=='retro'||validatedTD1(local?.best?.text))return null;
+    !['cie','id-td1','permit'].includes(hint?.type)||hint.side!=='retro'||validatedTD1(local?.best?.text,true).length)return null;
+ // Count all checksum-valid records, even when one OCR pass contains
+ // multiple documents. A conflict is a veto, not an absent result.
+ const observed=new Map(),votes=new Map();
+ for(const p of local.results||[]){
+  const records=validatedTD1(p?.text,true);
+  for(const record of records)observed.set(JSON.stringify(record),record);
+  if(records.length!==1||typeof p?.name!=='string'||!p.name.trim()||!Number.isFinite(p.confidence)||p.confidence<80||p.confidence>100)continue;
+  const key=JSON.stringify(records[0]);if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name);
+ }
+ if(observed.size>1)return null;
+ if(observed.size===1){
+  const [key,record]=observed.entries().next().value;
+  if((votes.get(key)?.size||0)>=2)return current()?record:null;
+ }
  let w=null;
  const results=[];
  for(const threshold of [false,true]){
@@ -700,8 +714,7 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
  if(results.length!==2||JSON.stringify(results[0])!==JSON.stringify(results[1]))return null;
  // An independently valid full-page pass must not disagree.
  for(const p of local.results||[]){
-  const m=validatedTD1(p.text);
-  if(m&&JSON.stringify(m)!==JSON.stringify(results[0]))return null;
+  if(validatedTD1(p?.text,true).some(m=>JSON.stringify(m)!==JSON.stringify(results[0])))return null;
  }
  return current()?results[0]:null;
 }
@@ -729,7 +742,7 @@ function resolveVerifiedFields(fields,results,errors,zone=null){
  const codes=new Set(),mrzs=new Set();
  for(const r of results||[]){
   for(const cf of fiscalCandidates(r?.text))codes.add(cf);
-  const m=validatedTD1(r?.text);if(m)mrzs.add(JSON.stringify(m));
+  for(const m of validatedTD1(r?.text,true))mrzs.add(JSON.stringify(m));
  }
  if(zone)mrzs.add(JSON.stringify(zone));
  const cfConflict=codes.size>1,mrzConflict=mrzs.size>1;
