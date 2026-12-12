@@ -2436,15 +2436,28 @@ function verifyRecoveredGroup(original,group){
 }
 function verifyRecoveredGroupAtSize(original,group,size){
  const scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor,cv=window.DocFixOpenCV;
- if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>6||
+ if(!original||!scan||!vision||!cv?.overlap||!Array.isArray(group)||group.length<2||group.length>8||
     Array.from(group).some(c=>!c?.agreement||c.independent!==true||c.matchedSides!==4||!scan.validQuad(c.quad)))return null;
  let sample=null;
  try{
   sample=scan.resize(original,size);
-  const rgba=sample.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sample.width,sample.height).data;
+  const context=sample.getContext('2d',{willReadFrequently:true});
+  // Dense groups use bounded, unmodified source ROIs. The global 9.5%
+  // area gate would reject small cards; every other audit threshold stays.
+  const dense=group.length>6,w=sample.width,h=sample.height;
+  const rgba=dense?null:context.getImageData(0,0,w,h).data;
   const verified=[];
   for(const c of group){
-   const proof=window.DocFixQuadAudit?.inspectRGBA?.(rgba,sample.width,sample.height,c.quad,{format:'card'});
+   let proof;
+   if(dense){
+    const l=Math.min(...c.quad.map(p=>p.x)),r=Math.max(...c.quad.map(p=>p.x)),t=Math.min(...c.quad.map(p=>p.y)),b=Math.max(...c.quad.map(p=>p.y));
+    const x0=Math.max(0,Math.floor((l-(r-l)*.18)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.18)*w));
+    const y0=Math.max(0,Math.floor((t-(b-t)*.18)*h)),y1=Math.min(h,Math.ceil((b+(b-t)*.18)*h)),rw=x1-x0,rh=y1-y0;
+    if(Math.min(rw,rh)<100)return null;
+    const local=c.quad.map(p=>({x:(p.x*w-x0)/rw,y:(p.y*h-y0)/rh}));
+    proof=window.DocFixQuadAudit?.inspectRGBA?.(context.getImageData(x0,y0,rw,rh).data,rw,rh,local,{format:'card'});
+    if(proof?.quad)proof={...proof,quad:proof.quad.map(p=>({x:(p.x*rw+x0)/w,y:(p.y*rh+y0)/h}))};
+   }else proof=window.DocFixQuadAudit?.inspectRGBA?.(rgba,w,h,c.quad,{format:'card'});
    const q=proof?.quad,p=proof?.support;
    if(proof?.verified!==true||p?.sidesOk!==4||!Array.isArray(p.coverage)||p.coverage.length!==4||
       Array.from(p.coverage).some(v=>!Number.isFinite(v)||v<.83||v>1)||
@@ -2477,7 +2490,7 @@ function verifyRecoveredGroupAtSize(original,group,size){
 async function makeImageEntriesBase(file,index,total=1,meta={}){
  const entries=await makeImageEntriesPrimary(file,index,total,meta);
  const original=entries[0]?.original,mode=meta.documentMode||documentMode(),scan=window.DocFixScanner,vision=window.DocFixVisionSupervisor;
- if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected||e.cropVerified===true)||entries.length>6)return entries;
+ if(!original||mode==='page'||cropMode()!=='smart'||entries.some(e=>e.pageProtected||e.singleNearFrameProtected||e.cropVerified===true)||entries.length>8)return entries;
  let group=[];
  try{group=await window.DocFixOpenCV?.detectTextureGroups?.(original)||[];}catch(error){console.warn('DocFix: recupero regioni non disponibile',error);}
  // If the texture detector misses a pale portrait card, ask the separate
@@ -2491,13 +2504,13 @@ async function makeImageEntriesBase(file,index,total=1,meta={}){
    }
   }catch{}
  }
- if(group.length<2||group.length<entries.length||group.length>6)return entries;
+ if(group.length<2||group.length<entries.length||group.length>8)return entries;
  const refined=await vision?.proposeGroup?.(original,group);
  const agreed=refined?.length===group.length&&Array.from(refined).every(c=>c?.agreement===true);
  if(agreed)group=refined;
  const verified=agreed?verifyRecoveredGroup(original,group):null;
  if(verified)group=verified;
- // A new group of four to six cards must pass all independent physical checks.
+ // A new group of four to eight cards must pass all independent physical checks.
  // Provisional primary contours remain manually blocked when not verified.
  if(group.length>=4&&!verified)return entries;
  // For same-count recovery, replace previews only if every old region
