@@ -103,7 +103,7 @@ function fiscalCandidates(text){
  // below a label without any other value. Never join arbitrary fragments.
  const lines=raw.split(/\r?\n/);
  for(let i=0;i<lines.length;i++){
-  const m=/^\s*(?:CODICE\s+FISCALE|FISCAL\s+CODE)\s*[:.\-]?\s*(.*)$/.exec(lines[i]);
+  const m=/^\s*(?:CODICE\s+FISCALE(?:\s*\/\s*FISCAL\s+CODE)?|FISCAL\s+CODE(?:\s*\/\s*CODICE\s+FISCALE)?)\s*[:.\-]?\s*(.*)$/.exec(lines[i]);
   if(!m)continue;
   const printed=m[1].trim()||String(lines[i+1]||'').trim();
   if(!/^[A-Z0-9\s]+$/.test(printed))continue;
@@ -324,7 +324,7 @@ function labeledFields(text){
 }
 // Only exact printed roles and company labels; no role is derived from
 // page order or from the position of an isolated person's name.
-function businessFields(text){
+function businessFields(text,includeAmbiguous=false){
  const out=[],lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  const rules=[
   ['Venditore',/^(?:VENDITORE|CEDENTE)\s*[:\-]\s*(.+)$/i],
@@ -337,7 +337,30 @@ function businessFields(text){
   const raw=lines.map(l=>re.exec(l)?.[1]?.trim()).filter(Boolean);
   if(raw.some(v=>anotherLabel.test(v)))continue;
   const values=[...new Set(raw.filter(v=>v.length<=120&&/[A-ZÀ-Ü]/i.test(v)))];
-  if(values.length===1)out.push({name,value:values[0],confidence:.68,source:'ocr-label-explicit'});
+  if(values.length===1||includeAmbiguous)for(const value of values)out.push({name,value,confidence:.68,source:'ocr-label-explicit'});
+ }
+ return out;
+}
+// Reconcile explicit role labels across distinct local OCR passes. Never infer
+// a role from document order or promote a spelling that the passes disagree on.
+function reconcileBusinessFields(fields,results,errors){
+ const key=v=>String(v||'').trim().replace(/\s+/g,' ').toUpperCase();
+ const byRole=new Map();
+ for(const r of results||[]){
+  for(const f of businessFields(r?.text,true)){
+   if(!byRole.has(f.name))byRole.set(f.name,new Map());
+   const values=byRole.get(f.name),k=key(f.value);
+   if(!values.has(k))values.set(k,{field:f,votes:new Set()});
+   if(r.name&&Number.isFinite(r.confidence)&&r.confidence>=80&&r.confidence<=100)values.get(k).votes.add(r.name);
+  }
+ }
+ const conflicts=new Set([...byRole].filter(([,v])=>v.size>1).map(([name])=>name));
+ for(const name of conflicts)errors.push(name+': letture OCR discordanti; controlla il documento originale.');
+ const out=fields.filter(f=>f.source!=='ocr-label-explicit'||!conflicts.has(f.name));
+ for(const [name,values] of byRole){
+  if(values.size!==1||out.some(f=>f.name===name))continue;
+  const {field,votes}=values.values().next().value;
+  if(votes.size>=2)out.push({...field});
  }
  return out;
 }
@@ -668,6 +691,7 @@ async function analyzeEntry(entry,force=false){
   const m=await recoverTd1Zone(entry,local,result.documentHint,current);
   if(!current())return;
   result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m);
+  result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
   entry.ocrResult=result;
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
