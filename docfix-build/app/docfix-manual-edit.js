@@ -73,10 +73,15 @@
   if(samples.length<3||samples.filter(v=>Math.abs(v-mid)<=.006).length<Math.ceil(samples.length*.75))return group;
   // Existing automatic margins are retained. The additional learned
   // expansion is limited to 1.5% per side and applies atomically.
-  const pad=Math.min(.015,mid);
-  const expanded=group.map(c=>({...c,quad:expand(c.quad,pad)}));
-  if(expanded.some(c=>!quad(c.quad))||expanded.some((a,i)=>expanded.some((b,j)=>i!==j&&!disjoint(a.quad,b.quad))))return group;
-  return expanded.map(c=>({...c,learnedPadding:pad}));
+  const cap=Math.min(.015,mid);
+  // Try smaller symmetric margins before abandoning learning entirely.
+  // Never exceed the learned cap; every candidate is an atomic group.
+  for(const pad of [...new Set([cap,.01,.005,.003].filter(v=>v<=cap))]){
+   const expanded=group.map(c=>({...c,quad:expand(c.quad,pad)}));
+   if(expanded.some(c=>!quad(c.quad))||expanded.some((a,i)=>expanded.some((b,j)=>i!==j&&!disjoint(a.quad,b.quad))))continue;
+   return expanded.map(c=>({...c,learnedPadding:pad}));
+  }
+  return group;
  }
  return Object.freeze({commit,reviewSuggestion,recordPadding,resetPadding,verifiedPadding});
 });
