@@ -1,0 +1,459 @@
+name: DocFix integrated 1.9.90 Windows QA and gated publication
+on:
+  push:
+    branches: [docfix-190-group-memory-20261212]
+    paths:
+      - '.github/workflows/docfix-190-windows.yml'
+      - 'docfix-build/**'
+  workflow_dispatch:
+concurrency:
+  group: docfix-190-windows
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  windows-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: docfix-build
+    env:
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Keep source line endings identical to Linux QA
+        shell: pwsh
+        working-directory: .
+        run: |
+          git config core.autocrlf false
+          git checkout-index --force --all
+          node -e "const fs=require('fs');const s=fs.readFileSync('docfix-build/app/index.html','utf8');if(s.includes('\r\n'))process.exit(1);"
+          if($LASTEXITCODE -ne 0){throw 'Source line endings differ from checked-in LF source'}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set dedicated builder cache
+        shell: pwsh
+        run: |
+          "ELECTRON_BUILDER_CACHE=$env:RUNNER_TEMP/electron-builder-cache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Verify published predecessor before spending build resources
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ready=$false
+          for($attempt=0;$attempt -lt 30;$attempt++){
+            $run=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/48958811417" | ConvertFrom-Json
+            if($LASTEXITCODE -ne 0){throw 'Cannot verify predecessor run'}
+            if($run.head_sha -ne '1bf61e8212e74d1e4ce061a59e5a96c4a4b099c6'){throw 'Predecessor commit mismatch'}
+            $latest=gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+            if($LASTEXITCODE -ne 0){throw 'Cannot verify latest release'}
+            if($run.status -eq 'completed'){
+              if($run.conclusion -ne 'success'){throw 'Predecessor did not pass Windows and publication checks'}
+              if($latest -ne 'v1.9.89'){throw 'Predecessor is not the latest published release'}
+              $ready=$true;break
+            }
+            Start-Sleep -Seconds 20
+          }
+          if(-not $ready){throw 'Predecessor publication not confirmed within 10 minutes'}
+      - name: Dependencies for local-only PDF, OCR, neural and OpenCV engines
+        run: npm install --no-audit --no-fund
+      - name: Bundle vendor runtime
+        run: npm run prepare-vendor
+      - name: Verify generated third-party notices and model inventory
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs'),p=require('path'),crypto=require('crypto');const root='app/vendor/third-party-notices';const m=JSON.parse(fs.readFileSync(p.join(root,'inventory.json'),'utf8'));if(m.components.length!==10)throw Error('Incomplete engine inventory');for(const c of m.components){for(const n of c.notices||[]){const f=p.join(root,n.path);const h=crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');if(h!==n.sha256)throw Error('Notice hash mismatch '+n.path)}if(c.licenseFile&&crypto.createHash('sha256').update(fs.readFileSync(p.join(root,c.licenseFile))).digest('hex')!==c.licenseSha256)throw Error('Model license mismatch');}console.log(JSON.stringify(m,null,2));"
+          if($LASTEXITCODE -ne 0){throw 'Vendor notice inventory invalid'}
+          Copy-Item 'app/vendor/third-party-notices/inventory.json' 'third-party-selftest-inventory.log'
+      - name: Export only public app code and bundled engines for private offline QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-190-app-for-local-qa
+          path: docfix-build/app/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Regressions without network processing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $tests=@('qa-electron-inline-syntax.cjs','qa-recovery-167.cjs','qa-completion-167.cjs','qa-edge-corner-165.cjs','qa-wood-four-physical-164.cjs','qa-single-wood-163.cjs','qa-safe-pdf-163.cjs','qa-pdf-image-integrity-165.cjs','qa-export-safety.cjs','qa-single-updater.cjs','qa-updater-ipc-clone-157.cjs')
+          foreach($t in $tests){ node $t; if($LASTEXITCODE -ne 0){throw "Regression failed: $t"} }
+      - name: Verify previous image sources and local recovery source fingerprints
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Get-Content 'QA_171_RELIABILITY.json' -Raw | ConvertFrom-Json
+          foreach($entry in $qa.unchangedImageAndUiSource.PSObject.Properties){
+            if($entry.Name -in @('docfix-build/app/index.html','docfix-build/app/ocr-max.js','docfix-build/app/docfix-vision-supervisor.js','docfix-build/app/docfix-landscape-orientation.js','docfix-build/app/docfix-opencv-geometry.js','docfix-build/app/recovery-pdf-plan.js','docfix-build/app/recovery-main.cjs','docfix-build/app/docfix-manual-edit.js')){continue}
+            $actual=git hash-object (Join-Path '..' $entry.Name)
+            if($LASTEXITCODE -ne 0 -or $actual -ne $entry.Value){throw "Image source changed: $($entry.Name)"}
+          }
+          $expected=@{'qa-group-memory-190.cjs'='5ba59c27c49b611a167afdc723f3b46f77e9c96e';'qa-small-card-audit-189.cjs'='fa0c747ea0c43947b0ddbc3c89c6f621915d8032';'qa-eight-recovery-188.cjs'='3781a97265a2d74a71d702d57afe9a74a0777df7';'qa-ocr-consensus-187.cjs'='389ce9149a3d6faf1b9028d2995b18f365a31877';'qa-adaptive-margins-186.cjs'='67ef638bf9a1f7edb881c7198c084925896654e6';'qa-verified-margins-185.cjs'='e5a58aa203b0f1b1ef576c8be89d094717ad71c9';'qa-shadow-fallback-185.cjs'='3e8d1ea1d3795365bd79d2528c0774eeef3f9c9b';'qa-review-learning-184.cjs'='7f56818a5e9ca313bce519c0aae6687c69ae1718';'qa-fiscal-label-184.cjs'='e9f6db6e29011d3c7e5dab4aa2ac445168480702';'qa-complex-pairing-183.cjs'='a95e478fd501996737e9bfb80dda0f9dfb6d52a9';'qa-verified-conflicts-183.cjs'='a391990287562fb289c073d9c03c7a8739adbdfb';'qa-pdf-stripe-182.cjs'='62de31dd1ebae8681180f676527544a0a8efb138';'qa-normalize-memory-182.cjs'='ba499f573fbf4971aea358b40661c12520188261';'qa-scanner-stripe-181.cjs'='3a0dc4c5a9aec70b22c3016ffc6029a7ca58da8f';'qa-six-recovery-181.cjs'='4d0b0ef5a746e3d91856253e1c12a93d06050424';'qa-ocr-watchdog-180.cjs'='3e5d9896ca47f2f071f7f2238b9cf4a1e91d4494';'qa-recovery-compatible-180.cjs'='bcbe10906e1906f836d8e26220041bb310b20d51';'qa-native-pdf-fields-180.cjs'='5ec309a107c7465eea227bdd12434f20536e6a39';'app/docfix-opencv-geometry.js'='98f609524cdb0ef6d3d84c8421a47ab22ebd6b64';'qa-four-recovery-179.cjs'='562501596774f48662719ff5197b0e3f513b32f2';'qa-mixed-pairing-178.cjs'='9ce0e796825b0a3aca9474995454ab27841e2051';'prepare-vendor.js'='bd1fe7a5f097d2c22a95566053a4fce799ca53c9';'qa-ocr-fields-178.cjs'='a964ce28ecfe0192caa76e5cfedd349f2bd9678b';'qa-ocr-workflow-178.cjs'='c06201c5ee0e4656915909e17355e1f440b48690';'app/docfix-landscape-orientation.js'='990af208877a3c6554e0d3d23a8143bb612125c8';'qa-recovery-group-177.cjs'='c0ae0c007a4ea4c06a28b2761c4c993510abed44';'qa-pairing-176.cjs'='2d8a8281672e17854f69c5b46158873aaf249041';'app/docfix-vision-supervisor.js'='d24494081436751bc9c1a6c202a5403e87f87b4c';'qa-supervisor-173.cjs'='7df7cfcf73d665d9695db069f9223a6c0d1d2b5f';'qa-directional-ocr-173.cjs'='fa5233eda0784ccccf6583940c380fc64178624d';'qa-completion-167.cjs'='e4d4693659e46833d428f9d7ecc0770badf49518';'app/ocr-max.js'='8eeb376368aab89c1d6903e41694efc7f83422df';'qa-ocr-memory-173.cjs'='dce247f5342ddd83e5adfb95e923d5a564d8590c';'app/recovery-main.cjs'='bd2bcb506bb4144af8a07610e0b348571b912cfd';'qa-vault-boundaries-172.cjs'='54697c786f9e0f7462f2e681728b7b6cb831d977';'app/recovery-edit.js'='3fffcd119d0a400591ef9924e41fdcd849e537c0';'qa-recovery-failure-172.cjs'='005d7b3154c4b5744b9289ee743644aa5710ab02';'app/update-manifest.cjs'='b531d62822326665df0a732a5cfa7e8b509d596f';'qa-update-manifest-172.cjs'='04a710eb886f161c4ad10e6529919682e30ae685';'app/recovery-order.js'='cb9c77fcb04d4dd6a8724e8c45bf2ddb05771e15';'qa-recovery-order-172.cjs'='690bd833ded32026d4b18a3903765d1046a2f523';'app/update-download.cjs'='143fa0772af77910bbeaa3576f1b3913ca49ea14';'qa-update-stream-172.cjs'='9d68972bc377e943e67eda75b0650b387d99afbe';'app/docfix-compact-results.css'='0b209fda6e4ed0eb871471b37005dad4bf9e0505';'app/docfix-portrait-pair-retry.js'='82fa383f9988b61722b968cd3ad7bf6e8ac62203';'qa-hard-pair-172.cjs'='71b7d5823808cd0168f014edfa598fa861e886dc';'qa-portrait-pair-172.cjs'='7db19da7255856cb3325c505d639c1db3599f0c4';'app/index.html'='8c8f813a6266a9e9f61754b7e19ff8459f180fdf';'qa-pdf-shadow-175.cjs'='dc0a02c7bd65ca47c250d305145e4316e2f814f4';'qa-perspective-boundary-174.cjs'='c8afdbeca2960b42fbd37c763315aebfcd247586';'qa-low-contrast-retry-172.cjs'='b084aad623ac9a351c943a0a151d0a21a5bef3b8';'app/docfix-manual-edit.js'='819cc14bd2f9cd88c3bad4968601921f67a42f15';'qa-manual-edit-172.cjs'='6f39b5ce6b0f8ea3be2f2261363d34b25f2cc5ee';'app/recovery-pdf-plan.js'='37232953627e80a440263a736a643a5b391290b4';'qa-recovery-ownership-172.cjs'='37f09103d7ba2aaec069318ef3c938ba0eb97fd0';'qa-recovery-pdf-plan-172.cjs'='44472240bd4e6b872cf258d967a95883292947ba';'app/docfix-results-controls.js'='2fa9091af45bae8abfdf161b2dc19c03a681f2ab';'app/docfix-results-controls.css'='0c74ffa76199a7fc56e6b8dad3f97b6f34119a5d';'qa-results-controls-172.cjs'='0439268e345263b58cef885842e5d828549506a7'; 'qa-export-safety.cjs'='c745b67ac39dfb88b7d73255173c35508f6f8883'}
+          foreach($f in $expected.Keys){
+            if((git hash-object $f) -ne $expected[$f]){throw "Recovery source differs from tested blob: $f"}
+          }
+          foreach($t in @('qa-recovery-edit-172.cjs','qa-recovery-failure-172.cjs','qa-vault-boundaries-172.cjs','qa-recovery-order-172.cjs','qa-update-manifest-172.cjs','qa-update-stream-172.cjs','qa-compact-results-172.cjs','qa-portrait-pair-172.cjs','qa-results-controls-172.cjs','qa-recovery-pdf-plan-172.cjs','qa-manual-edit-172.cjs','qa-low-contrast-retry-172.cjs','qa-ocr-offline-ipc.cjs','qa-hard-pair-172.cjs','qa-recovery-ownership-172.cjs','qa-ocr-memory-173.cjs','qa-directional-ocr-173.cjs','qa-supervisor-173.cjs','qa-perspective-boundary-174.cjs','qa-pdf-shadow-175.cjs','qa-pairing-176.cjs','qa-recovery-group-177.cjs','qa-ocr-fields-178.cjs','qa-ocr-workflow-178.cjs','qa-mixed-pairing-178.cjs','qa-four-recovery-179.cjs','qa-recovery-compatible-180.cjs','qa-native-pdf-fields-180.cjs','qa-ocr-watchdog-180.cjs','qa-scanner-stripe-181.cjs','qa-six-recovery-181.cjs','qa-pdf-stripe-182.cjs','qa-normalize-memory-182.cjs','qa-complex-pairing-183.cjs','qa-verified-conflicts-183.cjs','qa-review-learning-184.cjs','qa-fiscal-label-184.cjs','qa-verified-margins-185.cjs','qa-shadow-fallback-185.cjs','qa-adaptive-margins-186.cjs','qa-ocr-consensus-187.cjs','qa-eight-recovery-188.cjs','qa-small-card-audit-189.cjs','qa-group-memory-190.cjs')){
+            node $t
+            if($LASTEXITCODE -ne 0){throw "Recovery regression failed: $t"}
+          }
+      - name: Progressive recovery and updater regressions on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($count in @(100,1000)){
+            $env:DOCFIX_RECOVERY_CYCLES="$count"
+            node qa-recovery-171.cjs
+            if($LASTEXITCODE -ne 0){throw "Recovery cycle gate failed: $count"}
+          }
+          foreach($test in @('qa-update-download-171.cjs','qa-update-ui-171.cjs')){
+            node $test
+            if($LASTEXITCODE -ne 0){throw "Reliability regression failed: $test"}
+          }
+      - name: Stamp verified candidate, create icon
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs');const path=require('path');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.90';p.build.win.artifactName='DocFix_Setup_1.9.90.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));function patch(f){const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replaceAll('1.9.34','1.9.90'));}patch('main.js');patch('preload.js');function walk(d){for(const x of fs.readdirSync(d,{withFileTypes:true})){if(x.name==='vendor')continue;const f=path.join(d,x.name);if(x.isDirectory())walk(f);else if(/\.(html|js|json)$/.test(f))patch(f);}}walk('app');"
+          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
+      - name: Build Windows installer, never publish
+        run: npm run dist
+      - name: Actual packaged Windows self-test using the import OCR helper
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $PWD 'dist/win-unpacked/DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Windows executable not found'}
+          $log=Join-Path $PWD 'windows-selftest.stdout.log'
+          $err=Join-Path $PWD 'windows-selftest.stderr.log'
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Windows self-test timed out'}
+          $p.Refresh()
+          Get-Content $log,$err -ErrorAction SilentlyContinue
+          if($p.ExitCode -ne 0){throw "Windows executable self-test failed: $($p.ExitCode)"}
+          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
+          if(Test-Path $appLog){Copy-Item $appLog 'windows-app-selftest.log'}
+          $raw=(Get-Content $log,$err,'windows-app-selftest.log' -ErrorAction SilentlyContinue | Out-String)
+          if($raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Missing success proof'}
+          if($raw -notmatch '"recoveryNative":true'){throw 'Native Windows encrypted recovery failed'}
+          if($raw -notmatch '"opencvOffline":true' -or $raw -notmatch '"opencvSingle":true' -or $raw -notmatch '"opencvPair":true'){throw 'OpenCV runtime/geometry gate failed'}
+      - name: Test silent installation in disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.90.exe'
+          if(!(Test-Path $installer)){throw 'Installer missing'}
+          $dir=Join-Path $env:RUNNER_TEMP 'DocFix172-qa-install'
+          $proc=Start-Process -FilePath $installer -ArgumentList "/S /D=$dir" -PassThru
+          if(!$proc.WaitForExit(180000)){Stop-Process -Id $proc.Id -Force;throw 'Installer timed out'}
+          $proc.Refresh()
+          if($proc.ExitCode -ne 0){throw "Installer failed: $($proc.ExitCode)"}
+          $exe=Join-Path $dir 'DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Installed binary missing'}
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput 'installed-selftest.stdout.log' -RedirectStandardError 'installed-selftest.stderr.log'
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Installed smoke test timed out'}
+          $p.Refresh()
+          if($p.ExitCode -ne 0){throw "Installed executable failed: $($p.ExitCode)"}
+          Write-Host 'WINDOWS_INSTALL_SMOKE_PASS'
+      - name: Build exact incremental and recovery artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $payload=Join-Path $PWD 'DocFix-1.9.90-app.asar'
+          Copy-Item 'dist/win-unpacked/resources/app.asar' $payload
+          if((Get-Item $payload).Length -lt 1000000){throw 'Candidate ASAR incomplete'}
+          $env:DOCFIX_QA_SIZE=(Get-Item $payload).Length.ToString()
+          node -e "const fs=require('fs');const s=fs.readFileSync('../.github/workflows/docfix-release-166-stress.yml','utf8').replace(/\r\n/g,'\n');function template(name){const start=s.indexOf('cat > '+name+' <<');const end=s.indexOf('\n          NSI',start);if(start<0||end<0)throw Error('Missing production template '+name);return s.slice(s.indexOf('\n',start)+1,end).replace(/^ {10}/gm,'');}const update=template('update.nsi').replaceAll('1.9.66','1.9.90').replaceAll('__SIZE__',process.env.DOCFIX_QA_SIZE).replaceAll('__UPDATER_EXE__','DocFix_Aggiornamento_1.9.exe');fs.writeFileSync('release-update.nsi',update);const rollback=template('rollback.nsi').replace(/^([ \t]*)(MessageBox [^\r\n]+)$/gm,(_,space,line)=>space+'IfSilent +2 0\n'+space+line);fs.writeFileSync('release-rollback.nsi',rollback);"
+          if($LASTEXITCODE -ne 0){throw 'Updater template preparation failed'}
+          $roots=@($env:ELECTRON_BUILDER_CACHE,(Join-Path $env:LOCALAPPDATA 'electron-builder/Cache'),(Join-Path $env:USERPROFILE 'AppData/Local/electron-builder/Cache'),(Join-Path $env:RUNNER_TEMP 'electron-builder-cache')) | Where-Object {$_ -and (Test-Path $_)} | Select-Object -Unique
+          $nsis=$null
+          foreach($root in $roots){$nsis=Get-ChildItem $root -Recurse -Filter makensis.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1; if($nsis){break}}
+          if(!$nsis){
+            $installed=Get-Command makensis.exe -ErrorAction SilentlyContinue
+            if($installed){$nsis=Get-Item $installed.Source}
+          }
+          if(!$nsis){
+            $standard=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
+          if(!$nsis){
+            choco install nsis --yes --no-progress
+            if($LASTEXITCODE -ne 0){throw 'NSIS installation failed'}
+            $standard=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
+          if(!$nsis){throw 'NSIS compiler unavailable'}
+          & $nsis.FullName '/V2' 'release-update.nsi'
+          if($LASTEXITCODE -ne 0 -or !(Test-Path 'DocFix_Aggiornamento_1.9.exe')){throw 'Incremental compilation failed'}
+          & $nsis.FullName '/V2' 'release-rollback.nsi'
+          if($LASTEXITCODE -ne 0 -or !(Test-Path 'DocFix_Ripristina_Precedente.exe')){throw 'Recovery compilation failed'}
+          foreach($f in @('DocFix_Aggiornamento_1.9','DocFix_Ripristina_Precedente')){
+            $hash=(Get-FileHash "$f.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText((Join-Path $PWD "$f.sha256"),("$hash  $f.exe"+[Environment]::NewLine),[Text.Encoding]::ASCII)
+          }
+      - name: Install historical released runtime and verify original 1.9.89
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $archive=Join-Path $env:RUNNER_TEMP 'docfix-historical'
+          New-Item -ItemType Directory -Force $archive | Out-Null
+          gh release download v1.9.61-rc1 --repo "$env:GITHUB_REPOSITORY" --pattern 'DocFix_Setup_1.9.61.exe' --pattern 'DocFix_Setup_1.9.61.sha256' --dir $archive
+          if($LASTEXITCODE -ne 0){throw 'Original installer download failed'}
+          gh release download v1.9.89 --repo "$env:GITHUB_REPOSITORY" --pattern 'DocFix_Aggiornamento_1.9.exe' --pattern 'DocFix_Aggiornamento_1.9.sha256' --dir $archive
+          if($LASTEXITCODE -ne 0){throw 'Original stable update download failed'}
+          function Verify-Asset($stem){
+            $expected=((Get-Content (Join-Path $archive "$stem.sha256") -Raw).Trim() -split '\s+')[0]
+            $actual=(Get-FileHash (Join-Path $archive "$stem.exe") -Algorithm SHA256).Hash
+            if($expected -notmatch '^[a-fA-F0-9]{64}$' -or $actual -ne $expected){throw "Historical checksum mismatch: $stem"}
+          }
+          Verify-Asset 'DocFix_Setup_1.9.61'
+          Verify-Asset 'DocFix_Aggiornamento_1.9'
+          Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $fixture=Join-Path $env:LOCALAPPDATA 'Programs/docfix-desktop'
+          if(Test-Path $fixture){throw 'Default historical installation already exists on isolated runner'}
+          $p=Start-Process -FilePath (Join-Path $archive 'DocFix_Setup_1.9.61.exe') -ArgumentList "/S /D=$fixture" -PassThru
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Historical installer timeout'}
+          $p.Refresh()
+          if($p.ExitCode -ne 0 -or !(Test-Path (Join-Path $fixture 'DocFix.exe'))){throw 'Historical installer failed'}
+          Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          function Find-Log {
+            foreach($d in @('DocFix','docfix-desktop','DocFix Desktop')){
+              $f=Join-Path (Join-Path $env:APPDATA $d) 'logs/docfix.log'
+              if(Test-Path $f){Get-Item $f}
+            }
+            Get-ChildItem $env:APPDATA -Directory -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'docfix'} | ForEach-Object {
+              Get-ChildItem $_.FullName -Recurse -File -Filter 'docfix.log' -ErrorAction SilentlyContinue
+            }
+          }
+          foreach($log in @(Find-Log | Sort-Object FullName -Unique)){Remove-Item $log.FullName -Force}
+          $p=Start-Process -FilePath (Join-Path $archive 'DocFix_Aggiornamento_1.9.exe') -ArgumentList '/S' -PassThru
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Original stable updater timeout'}
+          $p.Refresh()
+          if($p.ExitCode -ne 0){throw "Original stable updater failed: $($p.ExitCode)"}
+          $opened=$null
+          for($i=0;$i -lt 90;$i++){
+            $opened=Find-Log | Where-Object {
+              (Select-String -Path $_.FullName -Pattern 'START DocFix Desktop 1\.9\.89.*NORMAL' -Quiet) -and
+              (Select-String -Path $_.FullName -Pattern 'WINDOW_LOADED' -Quiet)
+            } | Select-Object -First 1
+            if($opened){break}
+            Start-Sleep -Seconds 1
+          }
+          if(!$opened){
+            Find-Log | ForEach-Object {Get-Content $_.FullName -Tail 30}
+            Get-Process DocFix -ErrorAction SilentlyContinue | Select-Object Id,Path
+            throw 'Actual original 1.9.89 did not open'
+          }
+          Copy-Item $opened.FullName 'historical-189-selftest.log'
+          $oldAsar=Join-Path $fixture 'resources/app.asar'
+          if(!(Test-Path $oldAsar)){throw 'Historical installed ASAR missing'}
+          $oldHash=(Get-FileHash $oldAsar -Algorithm SHA256).Hash
+          "DOCFIX_QA_FIXTURE=$fixture" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "DOCFIX_QA_LOG=$($opened.FullName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "DOCFIX_QA_OLD_HASH=$oldHash" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host 'HISTORICAL_RELEASE_BOOT_PASS'
+      - name: Verify the exact candidate update actual restart and recovery
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $fixture=$env:DOCFIX_QA_FIXTURE
+          $appLog=$env:DOCFIX_QA_LOG
+          $oldHash=$env:DOCFIX_QA_OLD_HASH
+          $asar=Join-Path $fixture 'resources/app.asar'
+          $newHash=(Get-FileHash 'DocFix-1.9.90-app.asar' -Algorithm SHA256).Hash
+          if($oldHash -eq $newHash){throw 'Candidate identical to historical release'}
+          $receipt=Join-Path (Split-Path (Split-Path $appLog)) 'updates/install-receipt.json'
+          New-Item -ItemType Directory -Force (Split-Path $receipt) | Out-Null
+          $state=@{target='1.9.90';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText($receipt,$state)
+          function Run-Artifact($name){
+            $p=Start-Process -FilePath (Join-Path $PWD $name) -ArgumentList '/S' -PassThru
+            if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw "Artifact timeout: $name"}
+            $p.Refresh()
+            if($p.ExitCode -ne 0){throw "$name exited $($p.ExitCode)"}
+          }
+          function Wait-Loaded($version,$receiptRequired){
+            $escaped=[regex]::Escape($version)
+            for($i=0;$i -lt 90;$i++){
+              if(Test-Path $appLog){
+                $raw=Get-Content $appLog -Raw
+                $starts=[regex]::Matches($raw,'START DocFix Desktop [0-9.]+.*NORMAL')
+                if($starts.Count){
+                  $last=$starts[$starts.Count-1]
+                  $tail=$raw.Substring($last.Index)
+                  if($tail -match "START DocFix Desktop $escaped.*NORMAL" -and $tail -match 'WINDOW_LOADED'){
+                    if(!$receiptRequired -or ($tail -match "UPDATE_INSTALL_CONFIRMED $escaped running=$escaped" -and !(Test-Path $receipt))){return}
+                  }
+                }
+              }
+              Start-Sleep -Seconds 1
+            }
+            if(Test-Path $appLog){Get-Content $appLog -Tail 40}
+            throw "Actual startup not confirmed for $version"
+          }
+          try {
+            Run-Artifact 'DocFix_Aggiornamento_1.9.exe'
+            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $newHash){throw 'Installed payload differs from the built candidate'}
+            if((Get-FileHash "$asar.bak" -Algorithm SHA256).Hash -ne $oldHash){throw 'Historical payload backup mismatch'}
+            Wait-Loaded '1.9.90' $true
+            Copy-Item $appLog 'incremental-190-selftest.log'
+            Write-Host 'NATIVE_INCREMENTAL_UPDATER_RESTART_PASS'
+            Run-Artifact 'DocFix_Ripristina_Precedente.exe'
+            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $oldHash){throw 'Recovery did not restore original stable payload'}
+            Wait-Loaded '1.9.89' $false
+            Copy-Item $appLog 'rollback-189-selftest.log'
+            Write-Host 'NATIVE_ROLLBACK_RESTART_PASS'
+          } finally {
+            if(Test-Path $appLog){Copy-Item $appLog 'incremental-final-selftest.log' -Force}
+            Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+      - name: Verify and preserve the exact tested candidate files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($stem in @('DocFix_Aggiornamento_1.9','DocFix_Ripristina_Precedente')){
+            $expected=((Get-Content "$stem.sha256" -Raw).Trim() -split '\s+')[0]
+            if((Get-FileHash "$stem.exe" -Algorithm SHA256).Hash -ne $expected){throw "Artifact changed after tests: $stem"}
+          }
+          $setup='dist/DocFix_Setup_1.9.90.exe'
+          $hash=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $PWD 'dist/DocFix_Setup_1.9.90.sha256'),("$hash  DocFix_Setup_1.9.90.exe"+[Environment]::NewLine),[Text.Encoding]::ASCII)
+      - name: Record actual Windows signature status and hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $files=@('dist/DocFix_Setup_1.9.90.exe','DocFix_Aggiornamento_1.9.exe','DocFix_Ripristina_Precedente.exe','dist/win-unpacked/DocFix.exe')
+          $results=@(foreach($f in $files){
+            $signature=Get-AuthenticodeSignature -FilePath $f
+            [PSCustomObject]@{file=$f;sha256=(Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant();signature=$signature.Status.ToString();signer=if($signature.SignerCertificate){$signature.SignerCertificate.Subject}else{$null}}
+          })
+          $results | ConvertTo-Json -Depth 4 | Set-Content 'windows-signature-evidence.json' -Encoding utf8
+          Get-Content 'windows-signature-evidence.json'
+          # Do not pretend a checksum is a publisher signature.
+          if($results | Where-Object {$_.signature -ne 'Valid'}){Write-Warning 'At least one executable does not have a verified Authenticode signature; candidate only.'}
+      - name: Upload tested Windows candidate without publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-190-windows-candidate
+          path: |
+            docfix-build/dist/DocFix_Setup_1.9.90.exe
+            docfix-build/dist/DocFix_Setup_1.9.90.sha256
+            docfix-build/DocFix_Aggiornamento_1.9.exe
+            docfix-build/DocFix_Aggiornamento_1.9.sha256
+            docfix-build/DocFix_Ripristina_Precedente.exe
+            docfix-build/DocFix_Ripristina_Precedente.sha256
+            docfix-build/windows-signature-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve diagnostics (even on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfix-190-windows-logs
+          path: |
+            docfix-build/*selftest*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish-tested:
+    needs: windows-candidate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/docfix-190-group-memory-20261212' && needs.windows-candidate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      TESTED_SHA: ${{ github.sha }}
+    steps:
+      - name: Confirm exact same-run tested Windows artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .head_branch=="docfix-190-group-memory-20261212"' run.json
+          gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest" > jobs.json
+          jq -e '[.jobs[]|select(.name=="windows-candidate" and .status=="completed" and .conclusion=="success")]|length==1' jobs.json
+          gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          jq -e --argjson run "$RUN_ID" '[.artifacts[]|select(.name=="docfix-190-windows-candidate" and .expired==false and .workflow_run.id==$run and (.digest|test("^sha256:[a-f0-9]{64}$")))]|length==1' artifacts.json
+          ARTIFACT_ID=$(jq -r '.artifacts[]|select(.name=="docfix-190-windows-candidate")|.id' artifacts.json)
+          DIGEST=$(jq -r '.artifacts[]|select(.name=="docfix-190-windows-candidate")|.digest' artifacts.json)
+          test "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" = v1.9.89
+          if gh release view v1.9.90 --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"; exit 1
+          fi
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > tested.zip
+          echo "${DIGEST#sha256:}  tested.zip" | sha256sum --check
+          mkdir -p candidate delivery
+          unzip -q tested.zip -d candidate
+      - name: Verify binaries against tested checksums and signature evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, shutil, json, re
+          source=Path('candidate')
+          names=['DocFix_Setup_1.9.90.exe','DocFix_Aggiornamento_1.9.exe','DocFix_Ripristina_Precedente.exe']
+          def locate(name):
+              matches=list(source.rglob(name))
+              assert len(matches)==1, (name,len(matches))
+              return matches[0]
+          evidence=locate('windows-signature-evidence.json')
+          results=json.loads(evidence.read_text(encoding='utf-8-sig'))
+          assert len(results)==4
+          for name in names:
+              exe=locate(name)
+              checksum=locate(name.removesuffix('.exe')+'.sha256')
+              fields=checksum.read_text(encoding='ascii').split()
+              assert len(fields)==2 and re.fullmatch('[a-f0-9]{64}',fields[0]) and fields[1]==name
+              with exe.open('rb') as f:
+                  assert f.read(2)==b'MZ', name
+                  f.seek(0)
+                  digest=hashlib.file_digest(f,'sha256').hexdigest()
+              assert digest==fields[0],name
+              assert any(Path(x['file']).name==name and x['sha256']==digest and x['signature'] in ('NotSigned','Valid') for x in results),name
+              shutil.copyfile(exe,Path('delivery')/name)
+              shutil.copyfile(checksum,Path('delivery')/checksum.name)
+          shutil.copyfile(evidence,Path('delivery')/evidence.name)
+          PY
+      - name: Stage verify and activate exact tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          DocFix Desktop 1.9.90 — gestione memoria dei gruppi e rotazioni.
+          - Nuovo: rilascio immediato delle immagini intermedie dopo rotazione, verifica dimensioni, protezione contro alias e rollback atomico del gruppo. Test sintetici su 16 scenari; nessuna misura RAM di processo dichiarata.
+          - Verifica fisica locale anche per tessere che occupano meno del 9,5% della foto in gruppi non densi, con lettura integrale RGBA solo quando necessaria. Soglie fisiche invariate. Test sintetici per tre-sei tessere piccole e gruppi misti.
+          - Estensione della geometria, consenso indipendente, verifica fisica in regioni locali non alterate, margini appresi e recupero dei gruppi fino a otto tessere. Nuovi metadati V3 per evitare incompatibilita con il rollback; gli originali restano conservati. Test sintetici per sette e otto tessere; non equivalgono a benchmark di fotografie reali.
+          - Confronto delle etichette esplicite venditore, acquirente e denominazioni fra letture OCR locali; conflitti segnalati, recupero di campi assenti solo con due letture concordi. Riconoscimento di etichette fiscali bilingui con checksum invariato.
+          - Se il margine appreso massimo invade una tessera vicina o il bordo della foto, prova margini minori (1%, 0,5%, 0,3%), senza mai superare il limite appreso. Verifica atomica e nessuna modifica delle coordinate originali.
+          - Secondo audit geometrico su copia temporanea fino a 1800 pixel se il primo a 1100 fallisce e l'originale e sufficientemente grande. Soglie fisiche invariate; nessuna promozione di contorni privi di evidenza.
+          - Margini appresi applicabili automaticamente a gruppi di tre-otto tessere solo dopo la verifica indipendente di tutti i contorni. Espansione aggiuntiva massima 1,5 percento per lato, mai ritaglio verso l'interno; ridotta o annullata se invade una tessera vicina o esce dalla foto. Nessuna nuova raccolta di dati personali.
+          - Se l'attenuazione facoltativa delle ombre o la verifica del PDF filtrato fallisce, riprova senza filtro con avviso e verifica finale invariata.
+          - Test sintetici dei perimetri e controllo simulato delle due risoluzioni, delle copie temporanee e delle esportazioni fallite. Non costituiscono benchmark di fotografie reali.
+          - Richiesti test di regressione, installazione, aggiornamento dalla 1.9.89, riavvio e ripristino nello stesso run.
+          - Verificare lo stato Authenticode nel file allegato; checksum SHA-256 non equivale a firma digitale. Non disattivare le protezioni di Windows.
+          - Nessuna release precedente eliminata.
+          NOTES
+          gh release create v1.9.90 delivery/* --repo "$REPO" --target "$TESTED_SHA" --title "DocFix Desktop 1.9.90" --notes-file notes.md --draft
+          gh release view v1.9.90 --repo "$REPO" --json isDraft,assets > staged.json
+          jq -e '.isDraft and (.assets | length == 7) and ([.assets[].name]|sort)==(["DocFix_Setup_1.9.90.exe","DocFix_Setup_1.9.90.sha256","DocFix_Aggiornamento_1.9.exe","DocFix_Aggiornamento_1.9.sha256","DocFix_Ripristina_Precedente.exe","DocFix_Ripristina_Precedente.sha256","windows-signature-evidence.json"]|sort)' staged.json
+          mkdir -p staged
+          gh release download v1.9.90 --repo "$REPO" --dir staged --pattern '*'
+          for f in delivery/*; do cmp "$f" "staged/$(basename "$f")"; done
+          gh release edit v1.9.90 --repo "$REPO" --draft=false --prerelease=false --latest
+          gh api "repos/$REPO/releases/latest" > latest.json
+          jq -e '.tag_name=="v1.9.90" and .draft==false and .prerelease==false and (.assets|length==7)' latest.json
+          echo DOCFIX_190_PUBLISHED_AND_LATEST
