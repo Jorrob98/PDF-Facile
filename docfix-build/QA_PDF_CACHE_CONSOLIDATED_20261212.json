@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "date": "2026-12-12",
+  "base": {
+    "tag": "v1.9.97",
+    "commit": "9080534d8792e2666563d5dda65eb36623492762",
+    "windowsRun": 48971904403,
+    "appArtifact": 16615497010,
+    "artifactSha256": "a373fabdeab3152034976fc79aa793557d1e3b1184a83cd29ca82f15b3dc90b6",
+    "originalHtmlGitBlob": "c7eb4ef8534d65956216ff5135a3109825ed0258"
+  },
+  "consolidated": {
+    "htmlGitBlob": "2d42af89fe1f3e68682a76ccc27916a2dcbcd7ee",
+    "ocrGitBlob": "b0ece7ec98d89327caf070c6fc478e17f2af6de0",
+    "sourceBranch": "docfix-198-consolidated-source-20261212"
+  },
+  "tests": {
+    "actualPdf": {
+      "execution": "Node with bundled pdf-lib from verified 1.9.97 artifact; independent PyMuPDF extraction and rendering in local Linux QA",
+      "input": "two generated text PDFs, three pages each; a generated 100x60 JPEG; deliberate shared sourceIndex; interleaved pages, repeat, rotation, crop",
+      "pageCount": 6,
+      "baselineText": [
+        "SOURCE A PAGE 0",
+        "SOURCE A PAGE 2",
+        "SOURCE A PAGE 1",
+        "",
+        "SOURCE A PAGE 0",
+        "SOURCE A PAGE 0"
+      ],
+      "correctedText": [
+        "SOURCE A PAGE 0",
+        "SOURCE B PAGE 2",
+        "SOURCE A PAGE 1",
+        "",
+        "SOURCE B PAGE 0",
+        "SOURCE A PAGE 0"
+      ],
+      "rotation": 90,
+      "crop": {
+        "x": 15.5,
+        "y": 20.5,
+        "width": 279,
+        "height": 369
+      },
+      "raster": "100x60, embedded image and rendered colour/white margin checks passed",
+      "correctedCacheAtEnd": 0,
+      "result": "PASS; baseline misassociation reproduced"
+    },
+    "simulated": {
+      "exports": 300,
+      "pageCopies": 10800,
+      "failures": 0,
+      "sequential": {
+        "oldPeakCachedDocuments": 12,
+        "newPeakCachedDocuments": 1
+      },
+      "interleaved": {
+        "oldPeakCachedDocuments": 12,
+        "newPeakCachedDocuments": 12
+      },
+      "endCache": {
+        "old": 12,
+        "new": 0
+      }
+    }
+  },
+  "limits": [
+    "Synthetic source documents with real PDF serialization and independent reader, not real customer data or complete Windows application.",
+    "Cache entries are retained document references, not measured process RAM.",
+    "The actual PDF test script using declared npm packages has been added but not executed verbatim: npm access unavailable; bundled engine was used instead.",
+    "No Windows build or release workflow added; prior security block remains.",
+    "No installer signature or independent full backup restore verified in this cycle."
+  ]
+}
