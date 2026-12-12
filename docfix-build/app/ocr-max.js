@@ -443,6 +443,35 @@ async function recognizeOne(w,canvas,psm){
   }
   return changed?{tiles:bright,changed}:null;
  }
+ // Bounded OCR-only enhancement of coherent, existing faint stroke centres.
+ // A dark ridge needs brighter flanks on both sides and support in its
+ // longitudinal neighbours; isolated dots and strong edges are unchanged.
+ function coherentStrokeRGBA(d,w,h){
+  if(!d||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4)return null;
+  const lum=i=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
+  const neutral=i=>d[i+3]===255&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<=20;
+  const rows=Array.from({length:3},()=>new Float32Array(w));
+  const read=y=>{for(let x=0;x<w;x++)rows[y%3][x]=lum((y*w+x)*4);};
+  read(0);read(1);read(2);
+  let changed=0;
+  for(let y=1;y<h-1;y++){
+   if(y>1)read(y+1);
+   const p=rows[(y-1)%3],c=rows[y%3],n=rows[(y+1)%3];
+   for(let x=1;x<w-1;x++){
+    const i=(y*w+x)*4,v=c[x];
+    if(!neutral(i)||v<105||v>235)continue;
+    const valid=(a,b)=>{const lo=Math.min(a,b)-v,hi=Math.max(a,b)-v;return lo>=8&&hi<=45&&hi-lo<=12;};
+    const near=(a,b)=>Math.abs(a-v)<=7&&Math.abs(b-v)<=7;
+    const vertical=valid(c[x-1],c[x+1])&&near(p[x],n[x])&&Math.min(p[x-1],p[x+1],n[x-1],n[x+1])>=v+6&&[i-4,i+4,i-w*4,i+w*4].every(neutral);
+    const horizontal=valid(p[x],n[x])&&near(c[x-1],c[x+1])&&Math.min(p[x-1],p[x+1],n[x-1],n[x+1])>=v+6&&[i-4,i+4,i-w*4,i+w*4].every(neutral);
+    if(!vertical&&!horizontal)continue;
+    const contrast=Math.max(vertical?Math.min(c[x-1],c[x+1])-v:0,horizontal?Math.min(p[x],n[x])-v:0);
+    const sub=Math.min(10,Math.round(contrast*.30),Math.min(d[i],d[i+1],d[i+2]));
+    if(sub>0){d[i]-=sub;d[i+1]-=sub;d[i+2]-=sub;changed++;}
+   }
+  }
+  return changed?{changed}:null;
+ }
  function illuminationRescue(source){
   const max=2400,scale=Math.min(1,max/Math.max(source.width,source.height));
   const c=makeCanvas(source,source.width*scale,source.height*scale);
@@ -450,6 +479,7 @@ async function recognizeOne(w,canvas,psm){
   try{
    const image=g.getImageData(0,0,w,h),d=image.data,nx=12,ny=8,levels=new Float32Array(nx*ny);
    if(highlightContrastRGBA(d,w,h)){g.putImageData(image,0,0);return c;}
+   if(coherentStrokeRGBA(d,w,h)){g.putImageData(image,0,0);return c;}
    const grey=(i)=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
    for(let ty=0;ty<ny;ty++)for(let tx=0;tx<nx;tx++){
     const bins=new Uint32Array(32);let n=0;
