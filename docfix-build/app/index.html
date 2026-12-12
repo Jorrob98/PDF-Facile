@@ -2445,11 +2445,14 @@ function verifyRecoveredGroupAtSize(original,group,size){
   // Dense groups use bounded, unmodified source ROIs. The global 9.5%
   // area gate would reject small cards; every other audit threshold stays.
   const dense=group.length>6,w=sample.width,h=sample.height;
-  const rgba=dense?null:context.getImageData(0,0,w,h).data;
+  // A small card can occupy less than 9.5% even in a sparse group.
+  // Read only its local source region; allocate the full RGBA lazily.
+  const area=q=>Math.abs(q.reduce((sum,p,i)=>sum+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
+  let rgba=null;
   const verified=[];
   for(const c of group){
    let proof;
-   if(dense){
+   if(dense||area(c.quad)<.095){
     const l=Math.min(...c.quad.map(p=>p.x)),r=Math.max(...c.quad.map(p=>p.x)),t=Math.min(...c.quad.map(p=>p.y)),b=Math.max(...c.quad.map(p=>p.y));
     const x0=Math.max(0,Math.floor((l-(r-l)*.18)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.18)*w));
     const y0=Math.max(0,Math.floor((t-(b-t)*.18)*h)),y1=Math.min(h,Math.ceil((b+(b-t)*.18)*h)),rw=x1-x0,rh=y1-y0;
@@ -2457,7 +2460,10 @@ function verifyRecoveredGroupAtSize(original,group,size){
     const local=c.quad.map(p=>({x:(p.x*w-x0)/rw,y:(p.y*h-y0)/rh}));
     proof=window.DocFixQuadAudit?.inspectRGBA?.(context.getImageData(x0,y0,rw,rh).data,rw,rh,local,{format:'card'});
     if(proof?.quad)proof={...proof,quad:proof.quad.map(p=>({x:(p.x*rw+x0)/w,y:(p.y*rh+y0)/h}))};
-   }else proof=window.DocFixQuadAudit?.inspectRGBA?.(rgba,w,h,c.quad,{format:'card'});
+   }else{
+    rgba??=context.getImageData(0,0,w,h).data;
+    proof=window.DocFixQuadAudit?.inspectRGBA?.(rgba,w,h,c.quad,{format:'card'});
+   }
    const q=proof?.quad,p=proof?.support;
    if(proof?.verified!==true||p?.sidesOk!==4||!Array.isArray(p.coverage)||p.coverage.length!==4||
       Array.from(p.coverage).some(v=>!Number.isFinite(v)||v<.83||v>1)||
