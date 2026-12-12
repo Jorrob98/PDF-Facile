@@ -16,7 +16,8 @@ function encodeCompatibleItems(items){
  const extended=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>3);
  const large=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>4);
  const dense=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>6);
- const key=dense?'extendedPdfPlanV3':large?'extendedPdfPlanV2':'extendedPdfPlan';
+ const extra=items.some(x=>x.pdfPlan?.kind==='cards'&&x.pdfPlan.count>8);
+ const key=extra?'extendedPdfPlanV4':dense?'extendedPdfPlanV3':large?'extendedPdfPlanV2':'extendedPdfPlan';
  return extended?items.map(x=>{
   const {pdfPlan,...original}=x;
   return pdfPlan?{...original,[key]:pdfPlan}:original;
@@ -24,15 +25,15 @@ function encodeCompatibleItems(items){
 }
 function decodeCompatibleItems(items){
  if(!Array.isArray(items))return items;
- const v1=items.some(x=>x?.extendedPdfPlan!=null),v2=items.some(x=>x?.extendedPdfPlanV2!=null),v3=items.some(x=>x?.extendedPdfPlanV3!=null);
- if(!v1&&!v2&&!v3)return items;
- if(Number(v1)+Number(v2)+Number(v3)>1||items.some(x=>x?.pdfPlan!=null))throw Error('Metadati ripristino incompatibili');
- const key=v3?'extendedPdfPlanV3':v2?'extendedPdfPlanV2':'extendedPdfPlan',min=v3?6:v2?4:3;
+ const v1=items.some(x=>x?.extendedPdfPlan!=null),v2=items.some(x=>x?.extendedPdfPlanV2!=null),v3=items.some(x=>x?.extendedPdfPlanV3!=null),v4=items.some(x=>x?.extendedPdfPlanV4!=null);
+ if(!v1&&!v2&&!v3&&!v4)return items;
+ if(Number(v1)+Number(v2)+Number(v3)+Number(v4)>1||items.some(x=>x?.pdfPlan!=null))throw Error('Metadati ripristino incompatibili');
+ const key=v4?'extendedPdfPlanV4':v3?'extendedPdfPlanV3':v2?'extendedPdfPlanV2':'extendedPdfPlan',min=v4?8:v3?6:v2?4:3;
  if(!items.some(x=>x?.[key]?.kind==='cards'&&x[key].count>min))throw Error('Piano esteso non valido');
  return Array.from(items,x=>{
   if(!x)return x;
-  const {extendedPdfPlan,extendedPdfPlanV2,extendedPdfPlanV3,...original}=x;
-  const plan=v3?extendedPdfPlanV3:v2?extendedPdfPlanV2:extendedPdfPlan;
+  const {extendedPdfPlan,extendedPdfPlanV2,extendedPdfPlanV3,extendedPdfPlanV4,...original}=x;
+  const plan=v4?extendedPdfPlanV4:v3?extendedPdfPlanV3:v2?extendedPdfPlanV2:extendedPdfPlan;
   return plan==null?original:{...original,pdfPlan:plan};
  });
 }
