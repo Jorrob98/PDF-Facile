@@ -2523,25 +2523,36 @@ async function makeImageEntriesBase(file,index,total=1,meta={}){
  // matches one new region and every new physical perimeter is verified.
  if(group.length===entries.length&&(!verified||!vision?.matchGroups?.(entries.map(e=>({quad:e.sourceQuad})),group,original.width,original.height)))return entries;
  const proposals=[],owned=new Set(),protectedCanvases=new Set([original,...entries.map(e=>e.processed)]);
+ const validPreview=c=>c&&Number.isSafeInteger(c.width)&&Number.isSafeInteger(c.height)&&c.width>1&&c.height>1;
  try{
   for(let i=0;i<group.length;i++){
    const c=group[i];if(!scan.validQuad(c.quad))throw Error('Regione non valida');
    let processed=scan.process(original,{crop:true,quad:c.quad,rotation:0,filter:'original',strength:0},4200),rotation=0;
    if(!processed||protectedCanvases.has(processed)||owned.has(processed))throw Error('Anteprima non indipendente');
    owned.add(processed);
-   if(!processed.width||!processed.height||nearlyBlankCandidate(processed))throw Error('Regione priva di dati');
+   if(!validPreview(processed)||nearlyBlankCandidate(processed))throw Error('Regione priva di dati');
    // The MRZ pattern can establish the readable direction without OCR.
    const mrz=window.DocFixGroup2?.recognizeMRZOrientation?.(processed);
    let oriented=mrz?.trustworthy===true&&[0,90,180,270].includes(mrz.angle);
    if(oriented&&mrz.angle){
     const rotated=rotate(processed,mrz.angle);
     if(!rotated||protectedCanvases.has(rotated)||owned.has(rotated))throw Error('Rotazione non indipendente');
-    owned.add(rotated);processed=rotated;rotation=mrz.angle;
+    owned.add(rotated);
+    if(!validPreview(rotated))throw Error('Anteprima di rotazione non valida');
+    // Free the superseded crop now, not at the end of the entire group.
+    // Keep its identity in owned so a later alias cannot be accepted.
+    processed.width=processed.height=1;
+    processed=rotated;rotation=mrz.angle;
    }else if(!oriented&&processed.height>processed.width*1.35){
     // Normalize layout only; the bilingual reader still decides 0/180.
     const rotated=rotate(processed,90);
     if(!rotated||protectedCanvases.has(rotated)||owned.has(rotated))throw Error('Rotazione non indipendente');
-    owned.add(rotated);processed=rotated;rotation=90;
+    owned.add(rotated);
+    if(!validPreview(rotated))throw Error('Anteprima di rotazione non valida');
+    // Free the superseded crop now, not at the end of the entire group.
+    // Keep its identity in owned so a later alias cannot be accepted.
+    processed.width=processed.height=1;
+    processed=rotated;rotation=90;
    }
    const quality=qualityAudit(processed,c.quad),physical=!!verified;
    proposals.push({kind:'raster',original,processed,rotation,review:!physical||!oriented||quality.review,manualPending:!physical,cropVerified:physical,
