@@ -4033,12 +4033,22 @@ async function exportPdf(){
   }else{
    try{
     const lib=await deadline(pdfLib(),9000);
-    const doc=await lib.PDFDocument.create(),loaded=new Map();let i=0;
+    const doc=await lib.PDFDocument.create(),loaded=new Map(),remaining=new Map();let i=0;
+    // Use exact imported bytes as identity and drop the parsed PDF after its last page.
+    for(const e of entries){
+     if(e.kind!=='vector'||e.cropped)continue;
+     const key=e.sourceBytes;
+     if(!key||!key.byteLength||!Number.isSafeInteger(e.sourcePageIndex)||e.sourcePageIndex<0)throw Error('Sorgente PDF non valida');
+     remaining.set(key,(remaining.get(key)||0)+1);
+    }
     for(const e of entries){
      if(e.kind==='vector'&&!e.cropped){
-      const key=e.sourceIndex;let source=loaded.get(key);
-      if(!source){source=await lib.PDFDocument.load(e.sourceBytes,{ignoreEncryption:false});loaded.set(key,source)}
+      const key=e.sourceBytes;let source=loaded.get(key);
+      if(!source){source=await lib.PDFDocument.load(key,{ignoreEncryption:false});loaded.set(key,source)}
       const pages=await doc.copyPages(source,[e.sourcePageIndex]);const page=doc.addPage(pages[0]);
+      const left=remaining.get(key)-1;
+      if(left===0){remaining.delete(key);loaded.delete(key);}else remaining.set(key,left);
+      source=null;
       const old=page.getRotation().angle||0;page.setRotation(lib.degrees((old+e.rotation)%360));
       if(e.vectorCrop&&old===0&&e.rotation===0){
        const b=e.vectorCrop,r=page.getSize(),x=r.width*b.x0,y=r.height*(1-b.y1);
