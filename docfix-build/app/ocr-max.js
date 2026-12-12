@@ -399,12 +399,57 @@ async function recognizeOne(w,canvas,psm){
 // OCR-only rescue for uneven exposure; no change to the original or PDF.
  // Estimate the light background locally using sampled tile quantiles.
  // Burned-out highlights cannot be reconstructed, so never invent ink.
+ // OCR-only contrast recovery for locally bright, non-clipped detail.
+ // Fully saturated highlights contain no recoverable ink. Never alter them.
+ function highlightContrastRGBA(d,w,h){
+  if(!d||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<128||h<128||w*h>6000000||d.length!==w*h*4)return null;
+  const nx=12,ny=8,tiles=new Uint8Array(nx*ny),lum=i=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
+  const neutral=i=>d[i+3]===255&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<=20;
+  let normal=0,bright=0;
+  for(let ty=0;ty<ny;ty++)for(let tx=0;tx<nx;tx++){
+   const x0=Math.floor(tx*w/nx),x1=Math.floor((tx+1)*w/nx),y0=Math.floor(ty*h/ny),y1=Math.floor((ty+1)*h/ny);
+   let count=0,white=0,mid=0,faint=0;
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=(y*w+x)*4,v=lum(i);count++;
+    if(!neutral(i))continue;
+    if(v>=244)white++;
+    if(v>=170&&v<=235)mid++;
+    if(v>=200&&v<=243&&Math.max(d[i],d[i+1],d[i+2])<250)faint++;
+   }
+   if(mid/count>=.60)normal++;
+   if(white/count>=.70&&faint>=Math.max(3,Math.ceil(count*.008))){tiles[ty*nx+tx]=1;bright++;}
+  }
+  // Reject uniformly white paper, entirely clipped patches and colour-only areas.
+  if(normal<12||!bright||bright>48)return null;
+  // The local neighbourhood is read from immutable luminance rows.
+  const rows=Array.from({length:5},()=>new Float32Array(w));
+  const read=y=>{if(y>=h)return;for(let x=0;x<w;x++)rows[y%5][x]=lum((y*w+x)*4);};
+  read(0);read(1);read(2);let changed=0;
+  for(let y=0;y<h;y++){
+   if(y>0)read(y+2);
+   const ty=Math.min(ny-1,Math.floor(((y+1)*ny-1)/h));
+   for(let x=0;x<w;x++){
+    const tx=Math.min(nx-1,Math.floor(((x+1)*nx-1)/w));
+    if(!tiles[ty*nx+tx])continue;
+    const i=(y*w+x)*4,v=rows[y%5][x],peak=Math.max(d[i],d[i+1],d[i+2]);
+    if(!neutral(i)||v<200||v>243||peak>=250)continue;
+    let local=v;
+    for(let yy=Math.max(0,y-2);yy<=Math.min(h-1,y+2);yy++)
+     for(let xx=Math.max(0,x-2);xx<=Math.min(w-1,x+2);xx++)local=Math.max(local,rows[yy%5][xx]);
+    if(local<244||local-v<5)continue;
+    const sub=Math.min(20,Math.round((local-v)*.55),Math.min(d[i],d[i+1],d[i+2]));
+    if(sub>0){d[i]-=sub;d[i+1]-=sub;d[i+2]-=sub;changed++;}
+   }
+  }
+  return changed?{tiles:bright,changed}:null;
+ }
  function illuminationRescue(source){
   const max=2400,scale=Math.min(1,max/Math.max(source.width,source.height));
   const c=makeCanvas(source,source.width*scale,source.height*scale);
   const g=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height;
   try{
    const image=g.getImageData(0,0,w,h),d=image.data,nx=12,ny=8,levels=new Float32Array(nx*ny);
+   if(highlightContrastRGBA(d,w,h)){g.putImageData(image,0,0);return c;}
    const grey=(i)=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
    for(let ty=0;ty<ny;ty++)for(let tx=0;tx<nx;tx++){
     const bins=new Uint32Array(32);let n=0;
