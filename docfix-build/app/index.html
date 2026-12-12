@@ -3845,6 +3845,30 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
 // Independent raster PDF preview verification with the local PDF reader.
  // Compare every decoded page with its intended canvas/layout. This detects
  // gross blank, replaced or rotated pages; it is not an OCR authenticity test.
+ // The whole-page mean can miss a small erased stamp or block of text.
+ // Detect a strongly contrasted local region whose dark core disappears.
+ // A one-pixel neighbourhood tolerates normal renderer/JPEG alignment.
+ function missingRasterDetail(actual,expected,w,h){
+  if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w*h>1000000||
+     actual?.length!==w*h*4||expected?.length!==w*h*4)throw Error('PDF: confronto pixel non valido');
+  const lum=(d,x,y)=>{const k=(y*w+x)*4;return .299*d[k]+.587*d[k+1]+.114*d[k+2];};
+  for(let y0=0;y0<h;y0+=8)for(let x0=0;x0<w;x0+=8){
+   const x1=Math.min(w,x0+16),y1=Math.min(h,y0+16);
+   let core=0,light=0,lost=0;
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const ref=lum(expected,x,y);
+    if(ref>=190)light++;
+    if(x+1>=w||y+1>=h||ref>105||lum(expected,x+1,y)>105||lum(expected,x,y+1)>105)continue;
+    core++;
+    let closest=255;
+    for(let yy=Math.max(0,y-1);yy<=Math.min(h-1,y+1);yy++)
+     for(let xx=Math.max(0,x-1);xx<=Math.min(w-1,x+1);xx++)closest=Math.min(closest,lum(actual,xx,yy));
+    if(closest>=170&&closest-ref>=65)lost++;
+   }
+   if(core>=12&&light>=24&&lost/core>=.95)return true;
+  }
+  return false;
+ }
  async function verifyRasterVisual(blob,pages,mode='document'){
   const engine=await deadline(window.DocFixPdfEngine.load(),15000);
   const task=engine.getDocument({data:new Uint8Array(await blob.arrayBuffer())});
@@ -3876,6 +3900,7 @@ function downloadBlob(blob,pages=entries,partial=false,filenameOverride=null){
       error+=diff;n++;if(diff>55)different++;
      }
      if(error/n>19||different/n>.16)throw Error('PDF: verifica visiva non superata nella pagina '+(i+1));
+     if(missingRasterDetail(d,e,actual.width,actual.height))throw Error('PDF: possibile perdita di dettagli nella pagina '+(i+1));
     }finally{try{render?.cancel();}catch{}page.cleanup?.();actual.width=actual.height=expected.width=expected.height=1;}
     await wait();
    }
