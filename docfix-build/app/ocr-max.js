@@ -112,6 +112,23 @@ function fiscalCandidates(text){
  }
  return [...found];
 }
+// Two printed lines may belong to one explicitly labelled tax code.
+// Keep this evidence separate from single-pass exact codes: promotion
+// requires agreement between two different preprocessing passes.
+function wrappedFiscalCandidates(text){
+ const lines=String(text||'').toUpperCase().split(/\r?\n/),found=new Set();
+ const fragment=line=>/^[A-Z0-9 ]+$/.test(line)?line.replace(/ /g,''):'';
+ for(let i=0;i<lines.length;i++){
+  const m=/^\s*(?:CODICE\s+FISCALE(?:\s*\/\s*FISCAL\s+CODE)?|FISCAL\s+CODE(?:\s*\/\s*CODICE\s+FISCALE)?)\s*[:.\-]?\s*(.*)$/.exec(lines[i]);
+  if(!m)continue;
+  const inline=m[1].trim(),first=fragment(inline||String(lines[i+1]||'').trim());
+  const second=fragment(String(lines[i+(inline?1:2)]||'').trim());
+  if(![6,8,9,11,12].includes(first.length)||second.length!==16-first.length)continue;
+  const code=first+second;
+  if(cfValid(code))found.add(code);
+ }
+ return [...found];
+}
 function td1Check(text,digit){
  if(!/^[A-Z0-9<]+$/.test(text)||!/^\d$/.test(digit))return false;
  return [...text].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?Number(c):c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10===Number(digit);
@@ -722,7 +739,7 @@ function consensusFiscalFields(results,hint){
  if(!['cie','cf'].includes(hint?.type))return [];
  const all=new Set(),votes=new Map();
  for(const r of results||[]){
-  const cfs=fiscalCandidates(r?.text);
+  const cfs=[...new Set([...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)])];
   for(const cf of cfs)all.add(cf);
   if(cfs.length!==1||!r.name||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
   const cf=cfs[0];if(!votes.has(cf))votes.set(cf,new Set());votes.get(cf).add(r.name);
@@ -741,7 +758,7 @@ function td1Fields(m){
 function resolveVerifiedFields(fields,results,errors,zone=null){
  const codes=new Set(),mrzs=new Set();
  for(const r of results||[]){
-  for(const cf of fiscalCandidates(r?.text))codes.add(cf);
+  for(const cf of [...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)])codes.add(cf);
   for(const m of validatedTD1(r?.text,true))mrzs.add(JSON.stringify(m));
  }
  if(zone)mrzs.add(JSON.stringify(zone));
