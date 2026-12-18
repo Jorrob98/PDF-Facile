@@ -858,7 +858,38 @@ function resolveVerifiedFields(fields,results,errors,zone=null){
  return fields.filter(f=>!(cfConflict&&['cf-checksum','cf-consensus'].includes(f.source))&&
    !(mrzConflict&&f.source==='mrz-check-digits'));
 }
-async function analyzeEntry(entry,force=false){
+// Manual review-only rescue. Keep primary reading, structured fields and
+// consensus untouched; the transformed copy is never a new evidence vote.
+async function readLocalReview(source,primary,current){
+ const empty=status=>({status,review:false,alternative:null,consensusVotes:0});
+ if(!current())return empty('cancelled');
+ const api=window.DocFixLocalBackgroundReview;
+ if(!api?.localBackgroundRGBA||!api?.reviewLocalCandidate)return empty('unavailable');
+ if(!source||!Number.isFinite(source.width)||!Number.isFinite(source.height)||source.width<128||source.height<128)return empty('not-applicable');
+ let c=null,started=false;
+ try{
+  const scale=Math.min(1,2400/Math.max(source.width,source.height));
+  c=makeCanvas(source,source.width*scale,source.height*scale);
+  if(!c||c===source)return empty('not-applicable');
+  const g=c.getContext('2d',{willReadFrequently:true}),img=g.getImageData(0,0,c.width,c.height);
+  if(!api.localBackgroundRGBA(img.data,c.width,c.height))return empty('not-applicable');
+  if(!current())return empty('cancelled');
+  g.putImageData(img,0,0);
+  started=true;
+  const w=await worker();
+  if(!current())return empty('cancelled');
+  const r=await recognizeOne(w,c,'11',false);
+  if(!current())return empty('cancelled');
+  const review=api.reviewLocalCandidate(primary,r.text);
+  // Only a separate, unverified display value is stored. No score, geometry,
+  // signals, structured fields or candidates are returned from this pass.
+  return {status:review.status,review:review.review,alternative:review.alternative,consensusVotes:0,confidence:Math.max(0,Math.min(100,Number(r.confidence)||0))};
+ }catch(error){
+  if(started)await releaseWorkerNow();
+  return empty(current()?'failed':'cancelled');
+ }finally{if(c&&c!==source)c.width=c.height=1;}
+}
+async function analyzeEntry(entry,force=false,reviewLocal=false){
  if(!entry?.processed||host()?.indexOf?.(entry)<0)return;
  if(entry.embeddedText&&entry.embeddedText.length>=20&&!force){
   entry.ocrResult={text:entry.embeddedText,confidence:.995,score:.995,provider:'pdf-text',signals:signals(entry.embeddedText),candidates:[{provider:'pdf-text',text:entry.embeddedText,confidence:.995}],errors:[],localPasses:[]};
@@ -898,6 +929,10 @@ async function analyzeEntry(entry,force=false){
   result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m);
   result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
+  if(reviewLocal){
+   result.localReview=await readLocalReview(entry.processed,result.text,current);
+   if(!current())return;
+  }
   entry.ocrResult=result;
   entry.ocrState=entry.ocrResult.text?'ready':'bad';
  }catch(e){
@@ -907,11 +942,11 @@ async function analyzeEntry(entry,force=false){
   repaint();
  }
 }
-function enqueue(entry,force=false){
+function enqueue(entry,force=false,reviewLocal=false){
  if(!entry)return;
  if(queuedEntries.has(entry)&&!force)return;
  if(force){entry.ocrRevision=(entry.ocrRevision||0)+1;queue=queue.filter(x=>x.entry!==entry);queuedEntries.delete(entry)}
- queuedEntries.add(entry);queue.push({entry,force});void drain();
+ queuedEntries.add(entry);queue.push({entry,force,reviewLocal:reviewLocal===true});void drain();
 }
 async function drain(){
  if(running)return;running=true;
@@ -924,7 +959,7 @@ async function drain(){
    if(!x)continue;
    queuedEntries.delete(x.entry);
    if(host()?.indexOf?.(x.entry)<0)continue;
-   try{await analyzeEntry(x.entry,x.force);}
+   try{await analyzeEntry(x.entry,x.force,x.reviewLocal);}
    catch(error){
     console.error('DocFix OCR coda',error);
     if(host()?.indexOf?.(x.entry)>=0){
@@ -1114,10 +1149,19 @@ function openResult(entry){
   </div>
   <div class="ocr-fields">${fieldChips(s,r.structuredFields)||'<span class="ocr-field-chip">Nessun campo strutturato validato</span>'}</div>
   <textarea class="ocr-text" spellcheck="false"></textarea>
+  ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}
-  <div class="ocr-actions"><button class="secondary copy">Copia testo</button><button class="secondary retry">Rileggi al massimo</button><button class="primary close">Chiudi</button></div>
+  <div class="ocr-actions"><button class="secondary copy">Copia testo</button><button class="secondary retry">Rileggi al massimo</button>${r.provider==='tesseract'?'<button class="secondary review-local">Rileggi + confronto riflessi (sperimentale)</button>':''}<button class="primary close">Chiudi</button></div>
  `);
  const ta=wrap.querySelector('.ocr-text');ta.value=r.text||'';
+ const note=wrap.querySelector('.ocr-review-note'),alt=wrap.querySelector('.ocr-alt-text');
+ if(note){
+  const messages={'same-reading':'Le letture coincidono. Nessun campo modificato.','conflicting-reading':'Le letture differiscono: confronta la proposta con il documento originale. Il testo principale e i campi restano invariati.','unverified-recovery':'La proposta va verificata sul documento originale; nessun campo è stato promosso.','no-alternative':'Nessuna lettura aggiuntiva utile.','not-applicable':'Filtro non adatto a questa immagine.','unavailable':'Filtro non disponibile.','failed':'Rilettura alternativa non riuscita; risultato principale conservato.','cancelled':'Rilettura annullata.'};
+  note.textContent=messages[r.localReview.status]||'Proposta non verificata.';
+ }
+ if(alt)alt.value=String(r.localReview.alternative||'');
+ const reviewButton=wrap.querySelector('.review-local');
+ if(reviewButton)reviewButton.onclick=()=>{wrap.remove();enqueue(entry,true,true)};
  wrap.querySelector('.copy').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);wrap.querySelector('.copy').textContent='Copiato ✓'}catch{}};
  wrap.querySelector('.retry').onclick=()=>{wrap.remove();entry.ocrResult=null;enqueue(entry,true)};
  wrap.querySelector('.close').onclick=()=>wrap.remove();

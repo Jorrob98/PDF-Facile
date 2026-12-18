@@ -1,0 +1,652 @@
+{
+  "run": 50326279911,
+  "job": 155241898467,
+  "benchmarkCommit": "ae5b734276b6ca7b622088b5d41e3441e4291c3e",
+  "sourceCommit": "17a08a7c5c61f325e3d210ea716e357665c48f0b",
+  "scope": "Chromium on Ubuntu runner, same pinned DocFix Tesseract.js browser bundle and local language models, isolated rescue pass only, synthetic regenerated fixtures, no customer data.",
+  "summary": {
+    "tesseract": "6.0.1",
+    "core": "6.0.0",
+    "fixtures": 36,
+    "primaryExact": 18,
+    "alternativeExact": 28,
+    "primaryErrors": 376,
+    "alternativeErrors": 138,
+    "improved": 15,
+    "worsened": 1,
+    "review": 16,
+    "plate21": {
+      "id": "21",
+      "expected": "TARGA: ZZ000ZZ",
+      "primary": "LI A FAK E I I E LA I 0 OL BE GI TARGA: IE SI OL 5 A IE I EE LE I I I . E HO EIN SAR =",
+      "alternative": "TARGA: ZZ000ZZ",
+      "primaryErrors": 79,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 23,
+      "alternativeConfidence": 90,
+      "primaryMs": 496,
+      "alternativeMs": 49,
+      "filter": {
+        "evidence": 6355,
+        "scratchBytes": 764000
+      }
+    },
+    "externalRequests": 0,
+    "primaryReplacement": false
+  },
+  "rows": [
+    {
+      "id": "01",
+      "expected": "VENDITORE: ESEMPIO ALFA",
+      "primary": "",
+      "alternative": "VENL",
+      "primaryErrors": 23,
+      "alternativeErrors": 19,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 65,
+      "primaryMs": 98,
+      "alternativeMs": 51,
+      "filter": {
+        "evidence": 1941,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "02",
+      "expected": "ACQUIRENTE: ESEMPIO BETA",
+      "primary": "ACQUI",
+      "alternative": "ACQUI",
+      "primaryErrors": 19,
+      "alternativeErrors": 19,
+      "review": false,
+      "primaryConfidence": 93,
+      "alternativeConfidence": 93,
+      "primaryMs": 66,
+      "alternativeMs": 44,
+      "filter": {
+        "evidence": 2775,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "03",
+      "expected": "TARGA: ZZ000ZZ",
+      "primary": "TARG",
+      "alternative": "TARC",
+      "primaryErrors": 10,
+      "alternativeErrors": 11,
+      "review": true,
+      "primaryConfidence": 92,
+      "alternativeConfidence": 91,
+      "primaryMs": 65,
+      "alternativeMs": 41,
+      "filter": {
+        "evidence": 5204,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "04",
+      "expected": "COGNOME: ESEMPIO",
+      "primary": "COGNON",
+      "alternative": "COGNOM",
+      "primaryErrors": 11,
+      "alternativeErrors": 10,
+      "review": true,
+      "primaryConfidence": 47,
+      "alternativeConfidence": 92,
+      "primaryMs": 57,
+      "alternativeMs": 37,
+      "filter": {
+        "evidence": 1702,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "05",
+      "expected": "CODICE FISCALE: TEST DI PROVA",
+      "primary": "CODICE",
+      "alternative": "CODICE",
+      "primaryErrors": 23,
+      "alternativeErrors": 23,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 121,
+      "alternativeMs": 35,
+      "filter": {
+        "evidence": 3689,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "06",
+      "expected": "DOCUMENTO UNICO: FACSIMILE",
+      "primary": "EL A",
+      "alternative": "DOCU",
+      "primaryErrors": 23,
+      "alternativeErrors": 22,
+      "review": true,
+      "primaryConfidence": 63,
+      "alternativeConfidence": 95,
+      "primaryMs": 82,
+      "alternativeMs": 33,
+      "filter": {
+        "evidence": 7572,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "07",
+      "expected": "VENDITORE: ESEMPIO ALFA",
+      "primary": "VENDITORE: ESEMPIO ALFA",
+      "alternative": "VENDITORE: ESEMPIO ALFA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 73,
+      "alternativeMs": 73,
+      "filter": {
+        "evidence": 2391,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "08",
+      "expected": "ACQUIRENTE: ESEMPIO BETA",
+      "primary": "ACQUIRENTE: ESEMPIO BETA",
+      "alternative": "ACQUIRENTE: ESEMPIO BETA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 96,
+      "primaryMs": 94,
+      "alternativeMs": 66,
+      "filter": {
+        "evidence": 3857,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "09",
+      "expected": "TARGA: ZZ000ZZ",
+      "primary": "TARGA: ZZ000ZZ",
+      "alternative": "TARGA: ZZ000ZZ",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 84,
+      "alternativeConfidence": 85,
+      "primaryMs": 115,
+      "alternativeMs": 69,
+      "filter": {
+        "evidence": 5202,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "10",
+      "expected": "COGNOME: ESEMPIO",
+      "primary": "",
+      "alternative": "COGNOME: ESEMPIO",
+      "primaryErrors": 16,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 96,
+      "primaryMs": 47,
+      "alternativeMs": 55,
+      "filter": {
+        "evidence": 2035,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "11",
+      "expected": "CODICE FISCALE: TEST DI PROVA",
+      "primary": "CODICE FISCALE: TEST DI PROVA",
+      "alternative": "CODICE FISCALE: TEST DI PROVA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 115,
+      "alternativeMs": 76,
+      "filter": {
+        "evidence": 4194,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "12",
+      "expected": "DOCUMENTO UNICO: FACSIMILE",
+      "primary": "DOCUMENTO UNICO: FACSIMILE",
+      "alternative": "DOCUMENTO UNICO: FACSIMILE",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 96,
+      "primaryMs": 119,
+      "alternativeMs": 74,
+      "filter": {
+        "evidence": 8444,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "13",
+      "expected": "VENDITORE: ESEMPIO ALFA",
+      "primary": "VENDITORE: ESEMPIO ALFA",
+      "alternative": "VENDITORE: ESEMPIO ALFA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 72,
+      "alternativeMs": 64,
+      "filter": {
+        "evidence": 2838,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "14",
+      "expected": "ACQUIRENTE: ESEMPIO BETA",
+      "primary": "ACQUIRENTE: ESEMPIO BETA",
+      "alternative": "ACQUIRENTE: ESEMPIO BETA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 95,
+      "primaryMs": 97,
+      "alternativeMs": 67,
+      "filter": {
+        "evidence": 4139,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "15",
+      "expected": "TARGA: ZZ000ZZ",
+      "primary": "TARGA: ZZ000ZZ",
+      "alternative": "TARGA: ZZ000ZZ",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 90,
+      "alternativeConfidence": 90,
+      "primaryMs": 100,
+      "alternativeMs": 69,
+      "filter": {
+        "evidence": 5835,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "16",
+      "expected": "COGNOME: ESEMPIO",
+      "primary": "COGNOME: ESEMPIO",
+      "alternative": "COGNOME: ESEMPIO",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 96,
+      "primaryMs": 63,
+      "alternativeMs": 55,
+      "filter": {
+        "evidence": 2317,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "17",
+      "expected": "CODICE FISCALE: TEST DI PROVA",
+      "primary": "CODICE FISCALE: TEST DI PROVA",
+      "alternative": "CODICE FISCALE: TEST DI PROVA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 96,
+      "primaryMs": 105,
+      "alternativeMs": 76,
+      "filter": {
+        "evidence": 4384,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "18",
+      "expected": "DOCUMENTO UNICO: FACSIMILE",
+      "primary": "DOCUMENTO UNICO: FACSIMILE",
+      "alternative": "DOCUMENTO UNICO: FACSIMILE",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 103,
+      "alternativeMs": 74,
+      "filter": {
+        "evidence": 8178,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "19",
+      "expected": "VENDITORE: ESEMPIO ALFA",
+      "primary": "",
+      "alternative": "VENDITORE: ESEMPIO ALFA",
+      "primaryErrors": 23,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 96,
+      "primaryMs": 57,
+      "alternativeMs": 63,
+      "filter": {
+        "evidence": 2090,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "20",
+      "expected": "ACQUIRENTE: ESEMPIO BETA",
+      "primary": "I 5 ACQUIRENTE I I E I I OIS",
+      "alternative": "ACQUIRENTE: ESEMPIO BETA",
+      "primaryErrors": 16,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 23,
+      "alternativeConfidence": 95,
+      "primaryMs": 202,
+      "alternativeMs": 67,
+      "filter": {
+        "evidence": 3872,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "21",
+      "expected": "TARGA: ZZ000ZZ",
+      "primary": "LI A FAK E I I E LA I 0 OL BE GI TARGA: IE SI OL 5 A IE I EE LE I I I . E HO EIN SAR =",
+      "alternative": "TARGA: ZZ000ZZ",
+      "primaryErrors": 79,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 23,
+      "alternativeConfidence": 90,
+      "primaryMs": 496,
+      "alternativeMs": 49,
+      "filter": {
+        "evidence": 6355,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "22",
+      "expected": "COGNOME: ESEMPIO",
+      "primary": "COGNOME: ESEMPIO",
+      "alternative": "COGNOME: ESEMPIO",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 95,
+      "primaryMs": 56,
+      "alternativeMs": 53,
+      "filter": {
+        "evidence": 2099,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "23",
+      "expected": "CODICE FISCALE: TEST DI PROVA",
+      "primary": "CODICE FISCALE: TEST DI PROVA",
+      "alternative": "CODICE FISCALE: TEST DI PROVA",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 96,
+      "primaryMs": 118,
+      "alternativeMs": 76,
+      "filter": {
+        "evidence": 4335,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "24",
+      "expected": "DOCUMENTO UNICO: FACSIMILE",
+      "primary": "DOCUMENTO UNICO: FACSIMILE",
+      "alternative": "DOCUMENTO UNICO: FACSIMILE",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 95,
+      "alternativeConfidence": 95,
+      "primaryMs": 101,
+      "alternativeMs": 74,
+      "filter": {
+        "evidence": 9397,
+        "scratchBytes": 764000
+      }
+    },
+    {
+      "id": "H01",
+      "expected": "PATENTE: ESEMPIO PROVA",
+      "primary": "",
+      "alternative": "PATEN",
+      "primaryErrors": 22,
+      "alternativeErrors": 17,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 89,
+      "primaryMs": 59,
+      "alternativeMs": 30,
+      "filter": {
+        "evidence": 2722,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H02",
+      "expected": "LIBRETTO: VEICOLO TEST",
+      "primary": "LIBRETT",
+      "alternative": "LIBRETTO: VEICOLO TEST",
+      "primaryErrors": 15,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 88,
+      "alternativeConfidence": 95,
+      "primaryMs": 67,
+      "alternativeMs": 65,
+      "filter": {
+        "evidence": 5996,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H03",
+      "expected": "NOME: FACSIMILE",
+      "primary": "NOME: FACSIMILE",
+      "alternative": "NOME: FACSIMILE",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 94,
+      "alternativeConfidence": 96,
+      "primaryMs": 77,
+      "alternativeMs": 48,
+      "filter": {
+        "evidence": 18741,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H04",
+      "expected": "DATA: 18/12/2026",
+      "primary": "",
+      "alternative": "DATA: 18/12/2026",
+      "primaryErrors": 16,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 96,
+      "primaryMs": 61,
+      "alternativeMs": 46,
+      "filter": {
+        "evidence": 1864,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H05",
+      "expected": "TELAIO: ABC123456789",
+      "primary": "| TELAIO: ABC123456789",
+      "alternative": "TELAIO: ABC123456789",
+      "primaryErrors": 2,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 82,
+      "alternativeConfidence": 91,
+      "primaryMs": 98,
+      "alternativeMs": 62,
+      "filter": {
+        "evidence": 5878,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H06",
+      "expected": "RAGIONE SOCIALE: ESEMPIO SRL",
+      "primary": "RAGIONE SOCIALE: ESEMPIO SRL",
+      "alternative": "RAGIONE SOCIALE: ESEMPIO SRL",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 96,
+      "alternativeConfidence": 95,
+      "primaryMs": 97,
+      "alternativeMs": 69,
+      "filter": {
+        "evidence": 19641,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H07",
+      "expected": "PATENTE: ESEMPIO PROVA",
+      "primary": "",
+      "alternative": "PATEN",
+      "primaryErrors": 22,
+      "alternativeErrors": 17,
+      "review": true,
+      "primaryConfidence": 0,
+      "alternativeConfidence": 91,
+      "primaryMs": 59,
+      "alternativeMs": 29,
+      "filter": {
+        "evidence": 2743,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H08",
+      "expected": "LIBRETTO: VEICOLO TEST",
+      "primary": "PLIBRETT",
+      "alternative": "LIBRETTO: VEICOLO TEST",
+      "primaryErrors": 16,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 21,
+      "alternativeConfidence": 96,
+      "primaryMs": 87,
+      "alternativeMs": 66,
+      "filter": {
+        "evidence": 6004,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H09",
+      "expected": "NOME: FACSIMILE",
+      "primary": "NOME: FACSIMILE",
+      "alternative": "NOME: FACSIMILE",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 94,
+      "alternativeConfidence": 95,
+      "primaryMs": 79,
+      "alternativeMs": 48,
+      "filter": {
+        "evidence": 19303,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H10",
+      "expected": "DATA: 18/12/2026",
+      "primary": "BR TA: 18/12/202 TE",
+      "alternative": "DATA: 18/12/2026",
+      "primaryErrors": 6,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 48,
+      "alternativeConfidence": 95,
+      "primaryMs": 98,
+      "alternativeMs": 48,
+      "filter": {
+        "evidence": 1799,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H11",
+      "expected": "TELAIO: ABC123456789",
+      "primary": "TELAIO: ABC123456789",
+      "alternative": "TELAIO: ABC123456789",
+      "primaryErrors": 0,
+      "alternativeErrors": 0,
+      "review": false,
+      "primaryConfidence": 92,
+      "alternativeConfidence": 92,
+      "primaryMs": 91,
+      "alternativeMs": 63,
+      "filter": {
+        "evidence": 5997,
+        "scratchBytes": 675840
+      }
+    },
+    {
+      "id": "H12",
+      "expected": "RAGIONE SOCIALE: ESEMPIO SRL",
+      "primary": "AL IS OD I OE RAGIONE SOCIAL IN I I LA GE I A I I I",
+      "alternative": "RAGIONE SOCIALE: ESEMPIO SRL",
+      "primaryErrors": 34,
+      "alternativeErrors": 0,
+      "review": true,
+      "primaryConfidence": 30,
+      "alternativeConfidence": 95,
+      "primaryMs": 301,
+      "alternativeMs": 73,
+      "filter": {
+        "evidence": 27360,
+        "scratchBytes": 675840
+      }
+    }
+  ]
+}
