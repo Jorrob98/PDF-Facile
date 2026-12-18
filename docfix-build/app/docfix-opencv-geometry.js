@@ -201,6 +201,12 @@
   }
   return signals;
  }
+ function rotatedRegionEligible(b,o,m,w,h){
+  const rw=o?.size?.width,rh=o?.size?.height;
+  if(![b?.width,b?.height,rw,rh,m,w,h].every(Number.isFinite)||Math.min(rw,rh,b.width,b.height)<35||w<=0||h<=0)return false;
+  const shape=Math.max(rw,rh)/Math.min(rw,rh),a=rw*rh/(w*h),fill=m/(rw*rh),envelope=rw*rh/(b.width*b.height);
+  return shape>=1.30&&shape<=2.05&&a>=.019&&a<=.30&&fill>=.48&&fill<=1.05&&envelope>=.44&&envelope<=1.02;
+ }
  function textureGroups(cv,source){
   const scale=Math.min(1,640/Math.max(source.width,source.height)),w=Math.round(source.width*scale),h=Math.round(source.height*scale);
   if(Math.min(w,h)<120)return [];
@@ -218,7 +224,7 @@
    const gradient=new Float32Array(w*h),gx=dx.data32F,gy=dy.data32F;for(let i=0;i<gradient.length;i++)gradient[i]=Math.abs(gx[i])+Math.abs(gy[i]);
    const ink=new Uint8Array(bh.data),mask=keep(new cv.Mat(h,w,cv.CV_8UC1)),dilate=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(3,3)));
    const groups=[];
-   function collectGroups(inputs,fractions,open){
+   function collectGroups(inputs,fractions,open,rotated=false){
    for(const [family,signal,threshold] of inputs){
     for(const fraction of fractions){
      const data=mask.data;for(let i=0;i<signal.length;i++)data[i]=signal[i]>threshold?255:0;
@@ -232,7 +238,10 @@
        const contour=contours.get(j);
        try{
         const b=cv.boundingRect(contour),a=b.width*b.height/(w*h),r=Math.max(b.width,b.height)/Math.min(b.width,b.height);
-        if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&cv.contourArea(contour)/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
+        const mass=cv.contourArea(contour);
+        if(rotated){
+         if(typeof cv.minAreaRect==='function'&&rotatedRegionEligible(b,cv.minAreaRect(contour),mass,w,h))boxes.push(rect(b.x,b.y,b.width,b.height));
+        }else if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&mass/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
        }finally{contour.delete();}
       }
       if(boxes.length>=2&&boxes.length<=10){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family,boxes});}
@@ -248,10 +257,15 @@
    const rgb=keep(new cv.Mat()),lab=keep(new cv.Mat());cv.cvtColor(rgba,rgb,cv.COLOR_RGBA2RGB);cv.cvtColor(rgb,lab,cv.COLOR_RGB2Lab);
    const [horizontal,vertical]=backdropSignals(new Uint8Array(lab.data),w,h);
    collectGroups([['bg-horizontal',horizontal,15],['bg-horizontal',horizontal,23],['bg-vertical',vertical,15],['bg-vertical',vertical,23],['ink',ink,12],['ink',ink,22]],[.018,.03,.045,.06],true);
-   return agreeTextureGroups(groups);
+   const second=agreeTextureGroups(groups);if(second.length)return second;
+   // Oriented retry only when the existing detectors abstain.
+   groups.length=0;
+   collectGroups([['bg-horizontal',horizontal,15],['bg-horizontal',horizontal,23],['bg-vertical',vertical,15],['bg-vertical',vertical,23],['ink',ink,12],['ink',ink,22]],[.018,.03,.045],true,true);
+   const tilted=agreeTextureGroups(groups,.003);
+   return tilted.length>=4?tilted:[];
   }finally{for(const m of owned.reverse())try{m.delete();}catch{}c.width=c.height=1;}
  }
- function agreeTextureGroups(groups){
+ function agreeTextureGroups(groups,padding=.012){
   const results=[];
   for(const a of groups)for(const b of groups){
    if(a.family===b.family||a.boxes.length!==b.boxes.length)continue;
@@ -259,8 +273,8 @@
    if(matches.some(m=>m.iou<.64)||new Set(matches.map(m=>m.j)).size!==a.boxes.length)continue;
    const boxes=a.boxes.map((x,i)=>{
     const y=b.boxes[matches[i].j],all=[...x,...y];
-    const l=Math.max(0,Math.min(...all.map(p=>p.x))-.012),r=Math.min(1,Math.max(...all.map(p=>p.x))+.012);
-    const t=Math.max(0,Math.min(...all.map(p=>p.y))-.012),d=Math.min(1,Math.max(...all.map(p=>p.y))+.012);
+    const l=Math.max(0,Math.min(...all.map(p=>p.x))-padding),r=Math.min(1,Math.max(...all.map(p=>p.x))+padding);
+    const t=Math.max(0,Math.min(...all.map(p=>p.y))-padding),d=Math.min(1,Math.max(...all.map(p=>p.y))+padding);
     return [{x:l,y:t},{x:r,y:t},{x:r,y:d},{x:l,y:d}];
    });
    if(boxes.some((q,i)=>boxes.some((p,j)=>i!==j&&overlap(p,q).contain>.04)))continue;
