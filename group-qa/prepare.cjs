@@ -8,5 +8,5 @@ const src=fs.readFileSync(main,'utf8'),start=src.indexOf('async function runSelf
 if(start<0||end<=start)throw Error('Self-test anchor missing');
 const moduleBox={exports:null};new Function('module',fs.readFileSync(path.join(__dirname,'group-test.cjs'),'utf8'))(moduleBox);
 const expression='('+moduleBox.exports.toString()+')('+JSON.stringify({support,extension})+')';
-const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_MULTI_DOCUMENT_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_MULTI_DOCUMENT_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
+const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_FULL_SEPARATION_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_FULL_SEPARATION_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
 const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);
