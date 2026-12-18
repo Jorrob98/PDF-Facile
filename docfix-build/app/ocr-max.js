@@ -684,7 +684,11 @@ function scannerStripeRGBA(d,w,h,maxAdd=32){
   const i=z.idx(v,u),left=z.idx(v-5,u),right=z.idx(v+5,u);
   if(!neutral(i)||!neutral(left)||!neutral(right))continue;
   const l=lum(i),x=lum(left),y=lum(right),delta=(x+y)/2-l;
-  if(l<105||l>245||Math.min(x,y)<160||Math.abs(x-y)>12||Math.abs(delta-z.residual[v])>12)continue;
+  if(l<105||l>245||Math.min(x,y)<160||Math.abs(x-y)>12||Math.abs(delta-z.residual[v])>=7.5)continue;
+  // Broad faint ink can have a flat interior; compare its residual to
+  // the band-wide consensus as well as local neighbours. Do not lift
+  // even moderately coloured ink on the correction copy.
+  if(Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])>=12)continue;
   let localMax=line[u];
   for(let k=Math.max(0,u-2);k<=Math.min(z.across-1,u+2);k++)localMax=Math.max(localMax,line[k]);
   if(localMax-line[u]>=8)continue;
