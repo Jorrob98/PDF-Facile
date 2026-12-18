@@ -384,8 +384,11 @@ jobs:
           '@ | Set-Content -Path $helper -Encoding utf8
           # Resolve actual installed Electron or verify the pinned official runtime.
           $electron=$null
-          $resolved=node -e "try{console.log(require('electron'))}catch{}"
-          if($LASTEXITCODE -eq 0 -and $resolved -and (Test-Path $resolved -PathType Leaf)){$electron=$resolved}
+          $resolved=@(node -e "try{console.log(require('electron'))}catch{}")
+          if($LASTEXITCODE -eq 0){
+            $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
+            if($paths.Count -eq 1){$electron=[string]$paths[0]}
+          }
           if(!$electron){
             $runtime=Join-Path $env:RUNNER_TEMP 'docfix-native-vault-electron'
             New-Item -ItemType Directory -Force $runtime | Out-Null
@@ -411,8 +414,8 @@ jobs:
           function Test-Vault($mode){
             $out=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stdout"
             $err=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stderr"
-            $args=@(('"' + $helper + '"'),$mode,('"' + $asar + '"'),('"' + $vault + '"'))
-            $p=Start-Process $electron -ArgumentList $args -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            $helperArgs=@(('"' + $helper + '"'),$mode,('"' + $asar + '"'),('"' + $vault + '"'))
+            $p=Start-Process -FilePath ([string]$electron) -ArgumentList $helperArgs -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
             if(!$p.WaitForExit(60000)){Stop-Process -Id $p.Id -Force;throw 'Vault verification timeout'}
             $p.Refresh()
             $raw=Get-Content $out,$err | Out-String
