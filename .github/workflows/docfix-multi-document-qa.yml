@@ -25,9 +25,9 @@ jobs:
       - name: Confirm exact source and changed matcher tests
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD:docfix-build) -ne 'd0d369839eb15b39ec91390dc66933e71006b55a'){throw 'Lab source changed'}
-          node lab/qa-rotated-region-fallback.cjs
-          if($LASTEXITCODE -ne 0){throw 'Oriented fallback QA failed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'b29d281e13460c3c2f6c123003f112f846195eb0'){throw 'Lab source changed'}
+          node lab/qa-pale-foreground.cjs
+          if($LASTEXITCODE -ne 0){throw 'Pale foreground QA failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
