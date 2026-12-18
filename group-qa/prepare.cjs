@@ -1,0 +1,12 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const app=path.join(__dirname,'..','docfix-build'),main=path.join(app,'main.js'),html=fs.readFileSync(path.join(app,'app','index.html'),'utf8');
+const clip=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+1);if(i<0||j<=i)throw Error('Missing source anchor '+a);return html.slice(i,j)};
+const support=clip('function expandQuadSafe(','// Preserve the bottom MRZ')+clip('function verifyRecoveredGroup(','// An independently verified larger group')+clip('function withResizedCanvas(','\nfunction ')+clip('function multiCropHealthy(','// Weak texture alone')+clip('function nearlyBlankCandidate(','async function normalizeKnownCard(');
+const extension=clip('function planVerifiedGroupExtension(','async function makeImageEntriesPrimary(');
+const src=fs.readFileSync(main,'utf8'),start=src.indexOf('async function runSelfTest(){'),end=src.indexOf("\nconst UPDATE_API=",start);
+if(start<0||end<=start)throw Error('Self-test anchor missing');
+const moduleBox={exports:null};new Function('module',fs.readFileSync(path.join(__dirname,'group-test.cjs'),'utf8'))(moduleBox);
+const expression='('+moduleBox.exports.toString()+')('+JSON.stringify({support,extension})+')';
+const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_MULTI_DOCUMENT_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_MULTI_DOCUMENT_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
+const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);

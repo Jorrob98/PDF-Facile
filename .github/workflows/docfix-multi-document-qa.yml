@@ -1,0 +1,60 @@
+name: DocFix targeted Windows multi-document QA (no publication)
+on:
+  push:
+    branches: [docfix-multi-document-windows-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  panel:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: docfix-build
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm exact source and run changed group tests
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD:docfix-build) -ne '8a0de6faf13f5232cbadd94a640a4e10601712ba'){throw 'Lab source changed'}
+          node lab/qa-verified-group-extension.cjs
+          if($LASTEXITCODE -ne 0){throw 'Extension QA failed'}
+          node qa-group-memory-190.cjs
+          if($LASTEXITCODE -ne 0){throw 'Memory regression failed'}
+          node qa-ten-recovery-192.cjs
+          if($LASTEXITCODE -ne 0){throw 'Physical group regression failed'}
+      - name: Prepare exact DocFix Electron and offline OCR dependencies
+        run: |
+          npm install --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){throw 'Dependency install failed'}
+          npm run prepare-vendor
+          if($LASTEXITCODE -ne 0){throw 'Vendor preparation failed'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
+          $resolved=@(node -e "console.log(require('electron'))")
+          $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
+          if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
+          "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Execute actual Windows OpenCV detection and ten-card physical extension
+        run: |
+          $ErrorActionPreference='Stop'
+          node ../group-qa/prepare.cjs
+          if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
+          $out=Join-Path $env:RUNNER_TEMP 'docfix-panel.stdout'
+          $err=Join-Path $env:RUNNER_TEMP 'docfix-panel.stderr'
+          $profile=Join-Path $env:RUNNER_TEMP 'docfix-panel-profile'
+          $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
+          $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Electron panel test timed out'}
+          $p.Refresh()
+          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_MULTI_DOCUMENT_RESULT' -or $raw -match 'WINDOWS_MULTI_DOCUMENT_FAIL'){throw 'Actual Windows multi-document validation failed'}
