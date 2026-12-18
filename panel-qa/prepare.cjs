@@ -1,0 +1,11 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const main=path.join(__dirname,'..','docfix-build','main.js');
+const src=fs.readFileSync(main,'utf8');
+const start=src.indexOf('async function runSelfTest(){'),end=src.indexOf("\nconst UPDATE_API=",start);
+if(start<0||end<=start)throw Error('Self-test anchor missing');
+const test=fs.readFileSync(path.join(__dirname,'panel-test.cjs'),'utf8');
+const moduleBox={exports:null};new Function('module',test)(moduleBox);
+const expression='('+moduleBox.exports.toString()+')()';
+const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_OCR_PANEL_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_OCR_PANEL_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
+const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);
