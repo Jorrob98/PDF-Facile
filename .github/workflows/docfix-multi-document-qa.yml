@@ -22,10 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Confirm exact source for new end-to-end test
+      - name: Confirm changed source and test dense review gates
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD:docfix-build) -ne '8a0de6faf13f5232cbadd94a640a4e10601712ba'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'c8adf3ed03b01b6e1eca7907ed2cc03245640a22'){throw 'Lab source changed'}
+          node lab/qa-dense-review-fallback.cjs
+          if($LASTEXITCODE -ne 0){throw 'Dense review gate failed'}
+          node lab/qa-verified-group-extension.cjs
+          if($LASTEXITCODE -ne 0){throw 'Verified extension regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
