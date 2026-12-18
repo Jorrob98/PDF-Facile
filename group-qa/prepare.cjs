@@ -6,6 +6,15 @@ const old=fs.readFileSync(path.join(__dirname,'baseline-opencv.js'),'utf8');
 const src=fs.readFileSync(main,'utf8'),start=src.indexOf('async function runSelfTest(){'),end=src.indexOf("\nconst UPDATE_API=",start);
 if(start<0||end<=start)throw Error('Self-test anchor missing');
 const moduleBox={exports:null};new Function('module',fs.readFileSync(path.join(__dirname,'group-test.cjs'),'utf8'))(moduleBox);
-const expression='('+moduleBox.exports.toString()+')('+JSON.stringify({old})+')';
+// Inject the QA function inside the actual private editor closure, in the
+// disposable Windows checkout only. Never expose a hook in release sources.
+const marker=' window.DocFixQAData=Object.freeze({snapshot:()=>entries.map(e=>({';
+if(html.split(marker).length!==2)throw Error('Private editor injection anchor missing or ambiguous');
+const patched=html.replace(marker,' window.__DocFixWindowsEditorQA='+moduleBox.exports.toString()+';\n'+marker);
+const index=patched.indexOf(marker),scriptStart=patched.lastIndexOf('<script>',index)+8,scriptEnd=patched.indexOf('</script>',index);
+if(scriptStart<8||scriptEnd<index)throw Error('Invalid editor script boundary');
+new Function(patched.slice(scriptStart,scriptEnd));
+fs.writeFileSync(path.join(app,'app','index.html'),patched);
+const expression="window.__DocFixWindowsEditorQA()";
 const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_AB_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_AB_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
 const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);
