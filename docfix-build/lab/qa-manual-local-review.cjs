@@ -6,7 +6,7 @@ const i=src.indexOf('async function readLocalReview('),j=src.indexOf('async func
 assert.ok(i>=0&&j>i&&k>j);
 assert.ok(html.indexOf('src="./ocr-local-review.js"')<html.indexOf('src="./ocr-max.js"'));
 assert.ok(src.includes('queue.push({entry,force,reviewLocal:reviewLocal===true})')&&src.includes('analyzeEntry(x.entry,x.force,x.reviewLocal)'));
-assert.ok(src.includes('enqueue(entry,true,true)')&&src.includes("alt.value=String(r.localReview.alternative||'')"));
+assert.ok(src.includes('enqueueLocalReview(entry)')&&src.includes("alt.value=String(r.localReview.alternative||'')"));
 const api=env.DocFixLocalBackgroundReview;
 let cases=0;
 function fixture(color=false,blank=false){

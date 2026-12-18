@@ -942,6 +942,31 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
   repaint();
  }
 }
+// Compare the existing OCR result without rerunning the primary OCR job.
+function localReviewCurrent(entry,snapshot,source,revision){
+ return !!entry&&host()?.indexOf?.(entry)>=0&&entry.ocrResult===snapshot&&entry.processed===source&&(entry.ocrRevision||0)===revision;
+}
+async function reviewExistingEntry(entry,job){
+ const {snapshot,source,revision}=job;
+ const current=()=>localReviewCurrent(entry,snapshot,source,revision);
+ if(!current()||snapshot?.provider!=='tesseract'||entry.ocrState==='working')return false;
+ const oldState=entry.ocrState;entry.ocrState='working';repaint();
+ let review;
+ try{review=await readLocalReview(source,snapshot.text,current);}
+ catch(error){review={status:'failed',review:false,alternative:null,consensusVotes:0};}
+ finally{
+  if(current()){entry.ocrState=oldState;repaint();}
+  else if(host()?.indexOf?.(entry)>=0&&entry.ocrState==='working'){entry.ocrState='queued';repaint();}
+ }
+ if(!current())return false;
+ entry.ocrResult={...snapshot,localReview:{status:String(review?.status||'failed'),review:review?.review===true,alternative:review?.review===true?String(review.alternative||''):null,consensusVotes:0,confidence:Math.max(0,Math.min(100,Number(review?.confidence)||0))}};
+ repaint();return true;
+}
+function enqueueLocalReview(entry){
+ if(!entry?.processed||entry.ocrResult?.provider!=='tesseract'||entry.ocrState==='working'||queuedEntries.has(entry)||host()?.indexOf?.(entry)<0)return false;
+ const job={entry,reviewOnly:true,snapshot:entry.ocrResult,source:entry.processed,revision:entry.ocrRevision||0};
+ queuedEntries.add(entry);queue.push(job);void drain();return true;
+}
 function enqueue(entry,force=false,reviewLocal=false){
  if(!entry)return;
  if(queuedEntries.has(entry)&&!force)return;
@@ -949,7 +974,7 @@ function enqueue(entry,force=false,reviewLocal=false){
  queuedEntries.add(entry);queue.push({entry,force,reviewLocal:reviewLocal===true});void drain();
 }
 async function drain(){
- if(running)return;running=true;
+ if(running)return;running=true;let didPrimary=false;
  try{
   while(queue.length){
    // Reset or removal may clear the queue during the busy wait.
@@ -959,6 +984,8 @@ async function drain(){
    if(!x)continue;
    queuedEntries.delete(x.entry);
    if(host()?.indexOf?.(x.entry)<0)continue;
+   if(x.reviewOnly){try{await reviewExistingEntry(x.entry,x);}catch(error){console.warn('DocFix: confronto riflessi non riuscito',error);}continue;}
+   didPrimary=true;
    try{await analyzeEntry(x.entry,x.force,x.reviewLocal);}
    catch(error){
     console.error('DocFix OCR coda',error);
@@ -972,7 +999,7 @@ async function drain(){
  }finally{
   running=false;scheduleWorkerRelease();
   if(queue.length)void drain();
-  else try{host()?.onOcrComplete?.();}catch(error){console.warn('DocFix: ordine OCR non applicato',error);}
+  else if(didPrimary)try{host()?.onOcrComplete?.();}catch(error){console.warn('DocFix: ordine OCR non applicato',error);}
  }
 }
 
@@ -1161,7 +1188,7 @@ function openResult(entry){
  }
  if(alt)alt.value=String(r.localReview.alternative||'');
  const reviewButton=wrap.querySelector('.review-local');
- if(reviewButton)reviewButton.onclick=()=>{wrap.remove();enqueue(entry,true,true)};
+ if(reviewButton)reviewButton.onclick=()=>{if(enqueueLocalReview(entry))wrap.remove();};
  wrap.querySelector('.copy').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);wrap.querySelector('.copy').textContent='Copiato ✓'}catch{}};
  wrap.querySelector('.retry').onclick=()=>{wrap.remove();entry.ocrResult=null;enqueue(entry,true)};
  wrap.querySelector('.close').onclick=()=>wrap.remove();
