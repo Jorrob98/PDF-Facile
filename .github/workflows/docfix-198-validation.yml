@@ -382,8 +382,7 @@ jobs:
           }).catch(e=>{console.error(e);app.exit(1)});
           
           '@ | Set-Content -Path $helper -Encoding utf8
-          # The packager may remove/skip Electron's npm runtime. Resolve its
-          # actual installed path first, then obtain the same official version.
+          # Resolve actual installed Electron or verify the pinned official runtime.
           $electron=$null
           $resolved=node -e "try{console.log(require('electron'))}catch{}"
           if($LASTEXITCODE -eq 0 -and $resolved -and (Test-Path $resolved -PathType Leaf)){$electron=$resolved}
@@ -396,57 +395,7 @@ jobs:
             $zip=Join-Path $runtime $name
             $sums=Join-Path $runtime 'SHASUMS256.txt'
             Invoke-WebRequest -Uri "$base/SHASUMS256.txt" -OutFile $sums
-            $entries=@(Get-Content $sums | Where-Object {$_ -match ('^[a-fA-F0-9]{64}\s+\*?'+[regex]::Escape($name)+'
-          $profile=Split-Path (Split-Path $appLog)
-          $vault=Join-Path $profile 'recovery-v1'
-          if(Test-Path (Join-Path $vault 'draft.bin')){throw 'Unexpected prior draft'}
-          function Test-Vault($mode){
-            $out=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stdout"
-            $err=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stderr"
-            $args=@(('"' + $helper + '"'),$mode,('"' + $asar + '"'),('"' + $vault + '"'))
-            $p=Start-Process $electron -ArgumentList $args -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            if(!$p.WaitForExit(60000)){Stop-Process -Id $p.Id -Force;throw 'Vault verification timeout'}
-            $p.Refresh()
-            $raw=Get-Content $out,$err | Out-String
-            Write-Host $raw
-            if($p.ExitCode -ne 0 -or $raw -notmatch "NATIVE_VAULT_$($mode.ToUpper())_PASS"){throw "Native vault $mode failed"}
-          }
-          function Vault-Hashes {
-            @(Get-ChildItem $vault -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName.Substring($vault.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" })
-          }
-          function Assert-Vault {
-            if(Compare-Object $before @(Vault-Hashes)){throw 'Encrypted practice bytes changed'}
-            Test-Vault 'verify'
-          }
-          try {
-            Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Test-Vault 'seed'
-            $before=@(Vault-Hashes)
-            if($before.Count -lt 3){throw 'Encrypted fixture incomplete'}
-            $receipt=Join-Path $profile 'updates/install-receipt.json'
-            New-Item -ItemType Directory -Force (Split-Path $receipt) | Out-Null
-            [IO.File]::WriteAllText($receipt,(@{target='1.9.98';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress))
-            Run-Artifact (Join-Path $PWD 'DocFix_Aggiornamento_1.9.exe') '/S'
-            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $newHash -or (Get-FileHash "$asar.bak" -Algorithm SHA256).Hash -ne $oldHash){throw 'Update/backup mismatch'}
-            $null=Wait-Loaded '1.9.98' $true
-            Assert-Vault
-            Write-Host 'NATIVE_INCREMENTAL_UPDATER_RESTART_AND_VAULT_PASS'
-            Run-Artifact (Join-Path $PWD 'DocFix_Ripristina_Precedente.exe') '/S'
-            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $oldHash){throw 'Rollback payload mismatch'}
-            $null=Wait-Loaded '1.9.97'
-            Assert-Vault
-            Write-Host 'NATIVE_ROLLBACK_RESTART_AND_VAULT_PASS'
-          } finally {
-            Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          }
-      - name: Record actual signature and candidate hashes (no release)
-        run: |
-          $ErrorActionPreference='Stop'
-          foreach($f in @('dist/DocFix_Setup_1.9.98.exe','DocFix_Aggiornamento_1.9.exe','DocFix_Ripristina_Precedente.exe','dist/win-unpacked/DocFix.exe')){
-            $s=Get-AuthenticodeSignature -FilePath $f
-            [PSCustomObject]@{file=$f;size=(Get-Item $f).Length;sha256=(Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant();signature=$s.Status.ToString();signer=if($s.SignerCertificate){$s.SignerCertificate.Subject}else{$null}} | ConvertTo-Json -Compress | Write-Host
-          }
-)})
+            $entries=@(Get-Content $sums | Where-Object {$_ -match ('^[a-fA-F0-9]{64}\s+\*?'+[regex]::Escape($name)+'$')})
             if($entries.Count -ne 1){throw 'Official Electron checksum unavailable'}
             $digest=($entries[0] -split '\s+')[0]
             Invoke-WebRequest -Uri "$base/$name" -OutFile $zip
