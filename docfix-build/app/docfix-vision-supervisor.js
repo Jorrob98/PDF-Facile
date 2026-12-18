@@ -143,29 +143,55 @@
    return compatible(q,candidate.quad,w,h)?candidate:null;
   }finally{c.width=c.height=1;}
  }
- async function proposeGroup(source,regions){
+ // A review-only fallback for four to ten documents. Two independently
+ // located sets must cover every region, with no extras or overlaps.
+ // OpenCV contours have already passed a source-pixel edge audit, but
+ // absence of neural consensus MUST NOT grant automatic export approval.
+ function provisionalDenseGroup(contours,regions,w,h){
+  if(!validSize(w,h)||!Array.isArray(contours)||!Array.isArray(regions)||regions.length<4||regions.length>10||contours.length!==regions.length)return null;
+  if(Array.from(contours).some(c=>!safe(c?.quad)||shortest(c.quad,w,h)<65||!Array.isArray(c.methods)||new Set(c.methods.filter(m=>['gradient','luminance','chromatic'].includes(m))).size<2))return null;
+  if(Array.from(regions).some(r=>!safe(r?.quad)||!Array.isArray(r.methods)||!r.methods.includes('independent-regions')||!r.methods.includes('consensus')))return null;
+  const disjoint=g=>g.every((a,i)=>g.every((b,j)=>i===j||polygon(a.quad,b.quad).contain<=.005));
+  if(!disjoint(contours)||!disjoint(regions))return null;
+  const used=new Set(),out=[];
+  for(const r of regions){
+   const matches=contours.map((c,i)=>({c,i})).filter(({c})=>{const p=polygon(r.quad,c.quad),ratio=area(c.quad)/area(r.quad);return p.iou>=.70&&p.contain>=.95&&ratio>=.70&&ratio<=1.20;});
+   if(matches.length!==1||used.has(matches[0].i))return null;
+   used.add(matches[0].i);
+   const c=matches[0].c;
+   // Preserve the outer detector's complete perimeter plus a small
+   // outward margin. Leave geometry and orientation for human review.
+   const center=c.quad.reduce((s,p)=>({x:s.x+p.x/4,y:s.y+p.y/4}),{x:0,y:0});
+   const q=c.quad.map(p=>({x:center.x+(p.x-center.x)*1.018,y:center.y+(p.y-center.y)*1.018}));
+   if(!safe(q)||polygon(q,r.quad).iou<.70)return null;
+   out.push({quad:q,method:'dense-texture-contour-review',denseReviewOnly:true,agreement:false,independent:false,matchedSides:0,needsReview:true,physicallyVerified:false,confidence:.65});
+  }
+  return disjoint(out)?out:null;
+ }
+ async function proposeGroup(source,regions,{allowDenseProvisional=false}={}){
   if(!validSize(source?.width,source?.height)||!Array.isArray(regions)||regions.length<2||regions.length>10||Array.from(regions).some(r=>!safe(r?.quad)))return null;
   try{
    // OpenCV independently observes outer contours, region engine uses
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
    // alone are sufficient. Require neural + source-pixel support per ROI.
    const contours=await window.DocFixOpenCV?.detect?.(source)||[];
+   const provisional=allowDenseProvisional?provisionalDenseGroup(contours,regions,source.width,source.height):null;
    let pairs=matchGroups(contours,regions,source.width,source.height);
    if(!pairs){
     // If a valid global group is contradictory, do not cherry-pick ROIs.
-    if(contours.length>=2)return null;
+    if(contours.length>=2)return provisional;
     const local=[];
     for(const region of regions){const c=await regionalContour(source,region);if(!c)return null;local.push(c);}
     pairs=matchGroups(local,regions,source.width,source.height);
    }
-   if(!pairs)return null;
+   if(!pairs)return provisional;
    const result=[];
    for(const p of pairs){
     const refined=await propose(source,p.geometry.quad,{format:'card'});
-    if(!refined?.agreement||!compatible(p.region.quad,refined.quad,source.width,source.height))return null;
+    if(!refined?.agreement||!compatible(p.region.quad,refined.quad,source.width,source.height))return provisional;
     result.push({...refined,quad:order(refined.quad),needsReview:true,physicallyVerified:false});
    }
-   if(result.some((x,i)=>result.some((y,j)=>i!==j&&polygon(x.quad,y.quad).contain>.025)))return null;
+   if(result.some((x,i)=>result.some((y,j)=>i!==j&&polygon(x.quad,y.quad).contain>.025)))return provisional;
    return result.sort((a,b)=>Math.abs(a.quad[0].y-b.quad[0].y)>.12?a.quad[0].y-b.quad[0].y:a.quad[0].x-b.quad[0].x);
   }catch{return null;}
  }
