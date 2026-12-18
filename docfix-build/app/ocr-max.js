@@ -491,7 +491,7 @@ async function recognizeOne(w,canvas,psm,withGeometry=false){
     if(!neutral(i))continue;
     if(v>=244)white++;
     if(v>=170&&v<=235)mid++;
-    if(v>=200&&v<=243&&Math.max(d[i],d[i+1],d[i+2])<250)faint++;
+    if(v>=200&&v<=248.001&&Math.max(d[i],d[i+1],d[i+2])<250)faint++;
    }
    if(mid/count>=.60)normal++;
    if(white/count>=.70&&faint>=Math.max(3,Math.ceil(count*.008))){tiles[ty*nx+tx]=1;bright++;}
@@ -509,7 +509,21 @@ async function recognizeOne(w,canvas,psm,withGeometry=false){
     const tx=Math.min(nx-1,Math.floor(((x+1)*nx-1)/w));
     if(!tiles[ty*nx+tx])continue;
     const i=(y*w+x)*4,v=rows[y%5][x],peak=Math.max(d[i],d[i+1],d[i+2]);
-    if(!neutral(i)||v<200||v>243||peak>=250)continue;
+    if(!neutral(i)||v<200||v>248.001||peak>=250)continue;
+    // Near-white marks need extra ridge evidence, not merely a bright tile.
+    // Preserve clipped pixels, isolated speckles and coloured/transparent marks.
+    if(peak>=244){
+     if(x<1||x>=w-1||y<1||y>=h-1||peak-Math.min(d[i],d[i+1],d[i+2])>=12)continue;
+     const p=rows[(y-1)%5],c=rows[y%5],n=rows[(y+1)%5];
+     const near=(a,b)=>Math.abs(a-v)<=2&&Math.abs(b-v)<=2;
+     const flanks=(a,b)=>Math.min(a,b)>=v+5&&Math.abs(a-b)<=4;
+     const cardinal=flanks(c[x-1],c[x+1])&&near(p[x],n[x])||flanks(p[x],n[x])&&near(c[x-1],c[x+1]);
+     const diagonal=(flanks(p[x+1],n[x-1])&&near(p[x-1],n[x+1])||flanks(p[x-1],n[x+1])&&near(p[x+1],n[x-1]))&&Math.min(p[x],n[x],c[x-1],c[x+1])>=v+5;
+     if(!cardinal&&!diagonal)continue;
+     let safe=true;
+     for(let yy=-1;yy<=1&&safe;yy++)for(let xx=-1;xx<=1;xx++)if(!neutral(i+(yy*w+xx)*4)){safe=false;break;}
+     if(!safe)continue;
+    }
     let local=v;
     for(let yy=Math.max(0,y-2);yy<=Math.min(h-1,y+2);yy++)
      for(let xx=Math.max(0,x-2);xx<=Math.min(w-1,x+2);xx++)local=Math.max(local,rows[yy%5][xx]);
@@ -541,8 +555,20 @@ async function recognizeOne(w,canvas,psm,withGeometry=false){
     const near=(a,b)=>Math.abs(a-v)<=7&&Math.abs(b-v)<=7;
     const vertical=valid(c[x-1],c[x+1])&&near(p[x],n[x])&&Math.min(p[x-1],p[x+1],n[x-1],n[x+1])>=v+6&&[i-4,i+4,i-w*4,i+w*4].every(neutral);
     const horizontal=valid(p[x],n[x])&&near(c[x-1],c[x+1])&&Math.min(p[x-1],p[x+1],n[x-1],n[x+1])>=v+6&&[i-4,i+4,i-w*4,i+w*4].every(neutral);
-    if(!vertical&&!horizontal)continue;
-    const contrast=Math.max(vertical?Math.min(c[x-1],c[x+1])-v:0,horizontal?Math.min(p[x],n[x])-v:0);
+    let diagonalContrast=0;
+    // Diagonal ridges: two matching longitudinal neighbours, bright
+    // perpendicular flanks and cardinal neighbours. No interpolation.
+    if(!vertical&&!horizontal&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<12&&Math.min(p[x],n[x],c[x-1],c[x+1])>=v+6){
+     const down=valid(p[x+1],n[x-1])&&near(p[x-1],n[x+1]);
+     const up=valid(p[x-1],n[x+1])&&near(p[x+1],n[x-1]);
+     if(down||up){
+      let safe=true;
+      for(let yy=-1;yy<=1&&safe;yy++)for(let xx=-1;xx<=1;xx++)if(!neutral(i+(yy*w+xx)*4)){safe=false;break;}
+      if(safe)diagonalContrast=Math.max(down?Math.min(p[x+1],n[x-1])-v:0,up?Math.min(p[x-1],n[x+1])-v:0);
+     }
+    }
+    if(!vertical&&!horizontal&&!diagonalContrast)continue;
+    const contrast=Math.max(vertical?Math.min(c[x-1],c[x+1])-v:0,horizontal?Math.min(p[x],n[x])-v:0,diagonalContrast);
     const sub=Math.min(10,Math.round(contrast*.30),Math.min(d[i],d[i+1],d[i+2]));
     if(sub>0){d[i]-=sub;d[i+1]-=sub;d[i+2]-=sub;changed++;}
    }
