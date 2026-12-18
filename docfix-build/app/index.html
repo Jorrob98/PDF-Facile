@@ -2640,6 +2640,7 @@ async function makeImageEntriesBase(file,index,total=1,meta={}){
    proposals.forEach((e,i)=>{e.splitSlot=i;e.splitCount=group.length;e.twoUp=group.length===2;e.threeUp=group.length===3;e.fourUp=group.length===4;});
   }else for(const c of protectedCanvases)if(c&&c!==original)c.width=c.height=1;
   for(const c of owned)if(!proposals.some(e=>e.processed===c))c.width=c.height=1;
+  if(denseProvisional)for(const e of proposals)window.DocFixManualEdit?.rememberDenseProof?.(e);
   return proposals;
  }catch(error){for(const c of owned)c.width=c.height=1;return entries;}
 }
@@ -3497,8 +3498,8 @@ function openCorrection(index){
  // uncertain source corners must not be silently preselected.
  // Only independently located TWO-CARD previews may prefill disputed corners.
  let suggestion=null;
- try{suggestion=window.DocFixManualEdit?.reviewSuggestion?.(e,entries,window.localStorage);}catch{}
- $('edit-suggestion').textContent=suggestion?.learned?'Margini suggeriti dalle correzioni precedenti. Verifica tutti i bordi.':suggestion?'Contorno iniziale della tessera: verifica tutti i bordi.':'';
+ try{suggestion=window.DocFixManualEdit?.denseReviewSuggestion?.(e,entries,window.DocFixOpenCV?.overlap)||window.DocFixManualEdit?.reviewSuggestion?.(e,entries,window.localStorage);}catch{}
+ $('edit-suggestion').textContent=suggestion?.denseProof?'Quattro bordi rilevati sulla foto originale. Controlla il ritaglio e conferma il verso.':suggestion?.learned?'Margini suggeriti dalle correzioni precedenti. Verifica tutti i bordi.':suggestion?'Contorno iniziale della tessera: verifica tutti i bordi.':'';
  if(suggestion)
   editQuad=rotatedQuad(suggestion.quad,editRotation);
  else if(!e.geometryReview&&e.sourceQuad&&window.DocFixScanner.validQuad(e.sourceQuad))
