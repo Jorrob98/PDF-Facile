@@ -31,4 +31,16 @@ for(const type of ['unbound','changed-quad','source-change','size-change','missi
 const list=fixture(4),e=list[0];api.rememberDenseProof(e);const hooks={validQuad:()=>true,rotatedQuad:q=>q,crop:()=>({width:480,height:300}),quality:()=>({issues:[],review:false,metrics:{}})};
 assert.equal(api.commit(e,e.original,0,e.sourceQuad,'crop',hooks),true);assert.equal(e.denseEdgeEvidence,undefined);assert.equal(e.manualPending,false);assert.equal(api.denseReviewSuggestion(e,list,geom.overlap),null);cases++;
 assert.ok(html.includes('if(denseProvisional)for(const e of proposals)window.DocFixManualEdit?.rememberDenseProof?.(e)'));assert.ok(html.includes('denseReviewSuggestion?.(e,entries,window.DocFixOpenCV?.overlap)'));cases++;
+// New regressions: revoked or mutated evidence must fail closed, without touching export state.
+for(const type of ['failed-refresh','weakened-evidence','mutated-evidence','missing-evidence','invalid-size','negative-overlap','valid-refresh']){
+ const list=fixture(4),e=list[0];assert.equal(api.rememberDenseProof(e),true);
+ if(type==='failed-refresh'){e.denseEdgeEvidence.strength=31;assert.equal(api.rememberDenseProof(e),false);e.denseEdgeEvidence.strength=45;}
+ if(type==='weakened-evidence')e.denseEdgeEvidence.coverage[0]=.82;
+ if(type==='mutated-evidence')e.denseEdgeEvidence.coverage[0]=.90;
+ if(type==='missing-evidence')delete e.denseEdgeEvidence;
+ if(type==='invalid-size'){e.original.width=0;assert.equal(api.rememberDenseProof(e),false);e.original.width=1800;}
+ if(type==='valid-refresh'){e.denseEdgeEvidence.strength=48;assert.equal(api.rememberDenseProof(e),true);}
+ const suggestion=api.denseReviewSuggestion(e,list,type==='negative-overlap'?()=>({contain:-.1}):geom.overlap);
+ assert.equal(!!suggestion,type==='valid-refresh',type);assert.equal(e.manualPending,true);assert.equal(e.cropVerified,false);cases++;
+}
 console.log('PASS '+cases+' dense editor suggestion, stale evidence rejection and manual confirmation cases');

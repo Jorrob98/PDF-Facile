@@ -53,21 +53,24 @@
  }
  // A four-edge result belongs only to the exact source canvas and quad.
  const denseProofs=new WeakMap();
+ function validDenseEvidence(p){
+  return p?.sides===4&&Array.isArray(p.coverage)&&p.coverage.length===4&&Array.from(p.coverage).every(v=>Number.isFinite(v)&&v>=.83&&v<=1)&&Number.isFinite(p.strength)&&p.strength>=32;
+ }
  function rememberDenseProof(e){
+  if(e&&typeof e==='object')denseProofs.delete(e);
   const p=e?.denseEdgeEvidence;
-  if(!e||e.kind!=='raster'||e.manualPending!==true||e.cropVerified!==false||e.textureRecovery!==true||e.visionGroupAgreement!==false||!e.original||!quad(e.sourceQuad)||p?.sides!==4||
-    !Array.isArray(p.coverage)||p.coverage.length!==4||Array.from(p.coverage).some(v=>!Number.isFinite(v)||v<.83||v>1)||!Number.isFinite(p.strength)||p.strength<32)return false;
-  denseProofs.set(e,{source:e.original,w:e.original.width,h:e.original.height,points:e.sourceQuad.map(p=>({x:p.x,y:p.y}))});
+  if(!e||e.kind!=='raster'||e.manualPending!==true||e.cropVerified!==false||e.textureRecovery!==true||e.visionGroupAgreement!==false||!e.original||!Number.isSafeInteger(e.original.width)||!Number.isSafeInteger(e.original.height)||e.original.width<2||e.original.height<2||!quad(e.sourceQuad)||!validDenseEvidence(p))return false;
+  denseProofs.set(e,{source:e.original,w:e.original.width,h:e.original.height,points:e.sourceQuad.map(p=>({x:p.x,y:p.y})),strength:p.strength,coverage:[...p.coverage]});
   return true;
  }
  function denseReviewSuggestion(e,entries,overlap){
   if(!e||!Array.isArray(entries)||typeof overlap!=='function'||e.kind!=='raster'||e.manualPending!==true||e.cropVerified!==false||e.pageProtected||e.singleNearFrameProtected||e.manualSplitPair||e.contactGroup||e.textureRecovery!==true||e.visionGroupAgreement!==false||
      !Number.isInteger(e.sourceIndex)||!Number.isInteger(e.splitCount)||e.splitCount<4||e.splitCount>10||!quad(e.sourceQuad))return null;
-  const proof=denseProofs.get(e);
-  if(!proof||proof.source!==e.original||proof.w!==e.original.width||proof.h!==e.original.height||!proof.points.every((p,i)=>p.x===e.sourceQuad[i].x&&p.y===e.sourceQuad[i].y))return null;
+  const proof=denseProofs.get(e),p=e.denseEdgeEvidence;
+  if(!proof||!e.original||!validDenseEvidence(p)||proof.strength!==p.strength||!proof.coverage.every((v,i)=>v===p.coverage[i])||proof.source!==e.original||proof.w!==e.original.width||proof.h!==e.original.height||!proof.points.every((p,i)=>p.x===e.sourceQuad[i].x&&p.y===e.sourceQuad[i].y))return null;
   const group=entries.filter(x=>x?.sourceIndex===e.sourceIndex);
   if(group.length!==e.splitCount||!group.includes(e)||group.some(x=>x.original!==e.original||x.splitCount!==e.splitCount||!Number.isInteger(x.splitSlot)||x.splitSlot<0||x.splitSlot>=e.splitCount||!quad(x.sourceQuad)||x.pageProtected||x.singleNearFrameProtected||x.manualSplitPair||x.contactGroup)||new Set(group.map(x=>x.splitSlot)).size!==group.length)return null;
-  try{for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const v=overlap(group[i].sourceQuad,group[j].sourceQuad);if(!Number.isFinite(v?.contain)||v.contain>.005)return null;}}catch{return null;}
+  try{for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const v=overlap(group[i].sourceQuad,group[j].sourceQuad);if(!Number.isFinite(v?.contain)||v.contain<0||v.contain>.005)return null;}}catch{return null;}
   return {quad:proof.points.map(p=>({...p})),base:proof.points.map(p=>({...p})),learned:false,denseProof:true};
  }
  function recordPadding(suggestion,confirmed,storage){
