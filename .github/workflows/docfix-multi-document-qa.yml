@@ -1,4 +1,4 @@
-name: DocFix tilted document and source-edge benchmark (no publication)
+name: DocFix matched before/after Windows separation benchmark (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -25,9 +25,9 @@ jobs:
       - name: Confirm exact source and changed matcher tests
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD:docfix-build) -ne 'b29d281e13460c3c2f6c123003f112f846195eb0'){throw 'Lab source changed'}
-          node lab/qa-pale-foreground.cjs
-          if($LASTEXITCODE -ne 0){throw 'Pale foreground QA failed'}
+          if((git rev-parse HEAD:docfix-build) -ne '63dc0121ac7d90f897bee57a0c6d9835bea64858'){throw 'Lab source changed'}
+          node lab/qa-backdrop-allocation-parity.cjs
+          if($LASTEXITCODE -ne 0){throw 'Backdrop parity failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -39,7 +39,7 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Measure rotated and complex background separation
+      - name: Measure same ten-card input with baseline and optimized source
         run: |
           $ErrorActionPreference='Stop'
           node ../group-qa/prepare.cjs
@@ -53,4 +53,4 @@ jobs:
           $p.Refresh()
           $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
           Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_TILTED_RESULT' -or $raw -match 'WINDOWS_TILTED_FAIL'){throw 'Actual Windows multi-document validation failed'}
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual Windows multi-document validation failed'}

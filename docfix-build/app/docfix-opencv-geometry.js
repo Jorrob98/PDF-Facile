@@ -184,10 +184,10 @@
   const signals=[];
   for(const axis of [0,1]){
    const n=axis===0?h:w,cross=axis===0?w:h,margin=Math.max(4,Math.round(cross*.06));
-   const left=new Float32Array(n*3),right=new Float32Array(n*3);
+   const left=new Float32Array(n*3),right=new Float32Array(n*3),stripA=new Array(margin),stripB=new Array(margin);
    const pixel=(i,j,k)=>lab[((axis===0?i:j)*w+(axis===0?j:i))*3+k];
    for(let i=0;i<n;i++)for(let k=0;k<3;k++){
-    const a=[],b=[];for(let j=0;j<margin;j++){a.push(pixel(i,j,k));b.push(pixel(i,cross-1-j,k));}
+    const a=stripA,b=stripB;for(let j=0;j<margin;j++){a[j]=pixel(i,j,k);b[j]=pixel(i,cross-1-j,k);}
     a.sort((x,y)=>x-y);b.sort((x,y)=>x-y);left[i*3+k]=(a[(margin-1)>>1]+a[margin>>1])/2;right[i*3+k]=(b[(margin-1)>>1]+b[margin>>1])/2;
    }
    const weights=Array.from({length:25},(_,i)=>Math.exp(-((i-12)**2)/(2*4.1**2))),sum=weights.reduce((a,b)=>a+b,0);
@@ -195,7 +195,11 @@
    const a=smooth(left),b=smooth(right),signal=new Float32Array(w*h);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=axis===0?y:x,t=(axis===0?x:y)/Math.max(1,cross-1),k=(y*w+x)*3;
-    signal[y*w+x]=Math.hypot(...[0,1,2].map(z=>lab[k+z]-a[i*3+z]-(b[i*3+z]-a[i*3+z])*t));
+    const j=i*3;
+    signal[y*w+x]=Math.hypot(
+     lab[k]-a[j]-(b[j]-a[j])*t,
+     lab[k+1]-a[j+1]-(b[j+1]-a[j+1])*t,
+     lab[k+2]-a[j+2]-(b[j+2]-a[j+2])*t);
    }
    signals.push(signal);
   }

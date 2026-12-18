@@ -2,10 +2,10 @@
 const fs=require('node:fs'),path=require('node:path');
 const app=path.join(__dirname,'..','docfix-build'),main=path.join(app,'main.js'),html=fs.readFileSync(path.join(app,'app','index.html'),'utf8');
 const clip=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+1);if(i<0||j<=i)throw Error('Missing source anchor '+a);return html.slice(i,j)};
-const old=fs.readFileSync(path.join(__dirname,'old-supervisor.js'),'utf8'),current=fs.readFileSync(path.join(app,'app','docfix-vision-supervisor.js'),'utf8');
+const old=fs.readFileSync(path.join(__dirname,'baseline-opencv.js'),'utf8');
 const src=fs.readFileSync(main,'utf8'),start=src.indexOf('async function runSelfTest(){'),end=src.indexOf("\nconst UPDATE_API=",start);
 if(start<0||end<=start)throw Error('Self-test anchor missing');
 const moduleBox={exports:null};new Function('module',fs.readFileSync(path.join(__dirname,'group-test.cjs'),'utf8'))(moduleBox);
-const expression='('+moduleBox.exports.toString()+')('+JSON.stringify({old,current})+')';
-const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_TILTED_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_TILTED_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
+const expression='('+moduleBox.exports.toString()+')('+JSON.stringify({old})+')';
+const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_AB_RESULT',JSON.stringify(result));app.exit(0);}catch(e){log('WINDOWS_AB_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
 const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);

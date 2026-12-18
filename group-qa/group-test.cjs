@@ -1,13 +1,13 @@
 'use strict';
 module.exports=async function groupWindowsQA(code){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const cv=window.DocFixOpenCV,vision=window.DocFixVisionSupervisor,diag=window.DocFixDesktopDiagnostics;
- check(cv?.detect&&cv?.detectTextureGroups&&vision?.auditDenseReview&&diag?.makeImageEntries,'Application modules missing');
- const previous={DocFixOpenCV:cv,DocFixNeuralEdges:window.DocFixNeuralEdges};
- new Function('window',code.old)(previous);
- const clip=(s,a,b)=>{let i=s.indexOf(a),j=s.indexOf(b,i+1);check(i>=0&&j>i,'Missing matcher');return s.slice(i,j)};
- const getMatcher=s=>new Function('window',clip(s,'const area=q=>','function cyclicAlign(')+clip(s,'function provisionalDenseGroup(','async function proposeGroup(')+';return provisionalDenseGroup;')(window);
- const oldMatch=getMatcher(code.old),newMatch=getMatcher(code.current);
+ const current=window.DocFixOpenCV,diag=window.DocFixDesktopDiagnostics;
+ check(current?.selfTest&&diag?.makeImageEntries,'Application modules missing');
+ await current.selfTest();
+ new Function('window',code.old)(window);
+ const old=window.DocFixOpenCV;
+ window.DocFixOpenCV=current;
+ check(old!==current&&old.detectTextureGroups&&window.cv?.Mat,'Baseline runtime missing');
  const W=1800,H=3000;
  function fixture(n,angle,complex){
   const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -27,36 +27,45 @@ module.exports=async function groupWindowsQA(code){
   }
   return {c,quads};
  }
- const tests=[];
- for(const [n,angle,complex,full] of [[6,25,true,true],[10,35,true,true],[10,45,true,true]]){
-  const {c,quads}=fixture(n,angle,complex),g=c.getContext('2d'),before=g.getImageData(0,0,W,H).data;
-  const start=performance.now(),regions=await cv.detectTextureGroups(c),contours=await cv.detect(c);
-  const detectedMs=Math.round(performance.now()-start);
-  const old=oldMatch(contours,regions,W,H),now=newMatch(contours,regions,W,H);
-  const seeded=quads.map(quad=>({quad:quad.map(p=>({x:p.x,y:p.y})),denseReviewOnly:true}));
-  // A known-source padded contour tests the real physical audit independently
-  // of whether the region detector located every document.
-  for(const s of seeded){const center=s.quad.reduce((a,p)=>({x:a.x+p.x/4,y:a.y+p.y/4}),{x:0,y:0});s.quad=s.quad.map(p=>({x:center.x+(p.x-center.x)*1.02,y:center.y+(p.y-center.y)*1.02}));}
-  const proofs=vision.auditDenseReview(c,seeded);
-  check(Array.isArray(proofs)&&proofs.length===n,'Physical audit result length');
-  const actualProofs=now?vision.auditDenseReview(c,now):null;
-  const blank=document.createElement('canvas');blank.width=W;blank.height=H;const bg=blank.getContext('2d');bg.fillStyle='#aaa';bg.fillRect(0,0,W,H);
-  const rejected=vision.auditDenseReview(blank,seeded);check(rejected.every(x=>x===null),'Blank source incorrectly confirmed');blank.width=blank.height=1;
-  let pipeline=null;
-  if(full){
-   localStorage.removeItem('docfix_crop_mode');
-   const blob=await new Promise(r=>c.toBlob(r,'image/png')),t=performance.now();
-   const out=await diag.makeImageEntries(new File([blob],'synthetic.png',{type:'image/png'}),0,1,{documentMode:'cards'});
-   const elapsed=Math.round(performance.now()-t),entries=out.map(e=>{const scores=e.sourceQuad?quads.map(q=>cv.overlap(q,e.sourceQuad).iou):[];const max=Math.max(0,...scores);return {match:max,sample:max>0?scores.indexOf(max)+1:null,verified:e.cropVerified===true,manual:e.manualPending===true,edgeEvidence:e.denseEdgeEvidence?.sides===4};});
-   check(out.length>=1&&out.length<=10&&new Set(out.map(e=>e.processed)).size===out.length,'Invalid output count or alias');
-   check(out.every(e=>!e.denseEdgeEvidence||e.cropVerified!==true&&e.manualPending===true),'Review-only proof promoted to verified');
-   pipeline={count:out.length,exact:out.length===n&&entries.every(e=>e.match>=.85)&&new Set(entries.map(e=>e.sample)).size===n,edgeEvidence:entries.filter(e=>e.edgeEvidence).length,verified:entries.filter(e=>e.verified).length,elapsedMs:elapsed,entries};
-   for(const v of new Set([...out.map(e=>e.processed),...out.map(e=>e.original)]))if(v&&v!==c)v.width=v.height=1;
-  }
-  const after=g.getImageData(0,0,W,H).data;check(before.every((v,i)=>v===after[i]),'Source mutated');
-  tests.push({n,angle,complex,regions:regions.length,contours:contours.length,oldMatches:old?.length||0,newMatches:now?.length||0,knownSeedFourEdges:proofs.filter(Boolean).length,actualFourEdges:actualProofs?.filter(Boolean).length||0,blankFalsePositives:rejected.filter(Boolean).length,detectedMs,pipeline});
-  console.log('TILTED_FIXTURE',JSON.stringify(tests.at(-1)));
-  c.width=c.height=1;
+
+ const {c,quads}=fixture(10,45,true),g=c.getContext('2d'),before=g.getImageData(0,0,W,H).data;
+ const blob=await new Promise(r=>c.toBlob(r,'image/png'));check(blob&&blob.size>0,'PNG encoding failed');
+ const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).map(v=>v.toString(16).padStart(2,'0')).join('');
+ const inputDigest=await hash(before);
+ async function trial(api){
+  window.DocFixOpenCV=api;
+  localStorage.removeItem('docfix_crop_mode');
+  const start=performance.now();
+  const out=await diag.makeImageEntries(new File([blob],'synthetic-benchmark.png',{type:'image/png'}),0,1,{documentMode:'cards'});
+  const ms=Math.round(performance.now()-start);
+  try{
+   check(out.length===10&&new Set(out.map(e=>e.processed)).size===10,'Incorrect output count or alias');
+   const rows=[];
+   for(const e of out){
+    const scores=quads.map(q=>api.overlap(q,e.sourceQuad).iou),match=Math.max(...scores);
+    check(match>=.85&&e.denseEdgeEvidence?.sides===4&&e.manualPending===true&&e.cropVerified!==true,'Geometry or review gate failed');
+    const p=e.processed;
+    rows.push({quad:e.sourceQuad,match,sample:scores.indexOf(match)+1,w:p.width,h:p.height,pixels:await hash(p.getContext('2d').getImageData(0,0,p.width,p.height).data),manual:e.manualPending,proof:e.denseEdgeEvidence});
+   }
+   check(new Set(rows.map(r=>r.sample)).size===10,'Duplicate document');
+   const orig=out[0].original;
+   check(orig.width===W&&orig.height===H&&await hash(orig.getContext('2d').getImageData(0,0,W,H).data)===inputDigest,'Original changed');
+   return {ms,rows};
+  }finally{for(const v of new Set([...out.map(e=>e.processed),...out.map(e=>e.original)]))if(v&&v!==c)v.width=v.height=1;}
  }
- return {tests,sourcePreserved:true,reviewGatePreserved:true,scope:'synthetic, actual OpenCV and app import, separate known-seed source-edge test'};
+ try{
+  // One warmup per version, then alternate order on the same renderer.
+  const baseline=await trial(old),warm=await trial(current);
+  check(JSON.stringify(baseline.rows)===JSON.stringify(warm.rows),'Warmup results differ');
+  const times=[[],[]],apis=[old,current];
+  for(let k=0;k<3;k++){
+   for(const j of k%2?[1,0]:[0,1]){
+    const r=await trial(apis[j]);check(JSON.stringify(r.rows)===JSON.stringify(baseline.rows),'Crop result changed in trial '+k);
+    times[j].push(r.ms);console.log('WINDOWS_AB_TRIAL',JSON.stringify({trial:k+1,variant:j?'optimized':'baseline',ms:r.ms}));
+   }
+  }
+  check(await hash(g.getImageData(0,0,W,H).data)===inputDigest,'Source fixture mutated');
+  const median=a=>a.slice().sort((x,y)=>x-y)[1];
+  return {times,medians:times.map(median),matchedTrials:3,warmups:2,exactCropPixels:true,originalPreserved:true,allTenEdges:true,manualGatePreserved:true,inputDigest,scope:'same Windows Electron renderer, synthetic ten-card 45 degree complex background, complete makeImageEntries import; excludes file creation and output hashing'};
+ }finally{window.DocFixOpenCV=current;c.width=c.height=1;}
 };
