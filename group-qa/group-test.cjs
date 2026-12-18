@@ -1,13 +1,8 @@
 'use strict';
-module.exports=async function groupWindowsQA(code){
+module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const current=window.DocFixOpenCV,diag=window.DocFixDesktopDiagnostics;
- check(current?.selfTest&&diag?.makeImageEntries,'Application modules missing');
- await current.selfTest();
- new Function('window',code.old)(window);
- const old=window.DocFixOpenCV;
- window.DocFixOpenCV=current;
- check(old!==current&&old.detectTextureGroups&&window.cv?.Mat,'Baseline runtime missing');
+ const current=window.DocFixOpenCV,diag=window.DocFixDesktopDiagnostics,manual=window.DocFixManualEdit;
+ check(current?.overlap&&diag?.makeImageEntries&&manual?.denseReviewSuggestion,'Application modules missing');
  const W=1800,H=3000;
  function fixture(n,angle,complex){
   const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -28,44 +23,45 @@ module.exports=async function groupWindowsQA(code){
   return {c,quads};
  }
 
- const {c,quads}=fixture(10,45,true),g=c.getContext('2d'),before=g.getImageData(0,0,W,H).data;
- const blob=await new Promise(r=>c.toBlob(r,'image/png'));check(blob&&blob.size>0,'PNG encoding failed');
- const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).map(v=>v.toString(16).padStart(2,'0')).join('');
- const inputDigest=await hash(before);
- async function trial(api){
-  window.DocFixOpenCV=api;
-  localStorage.removeItem('docfix_crop_mode');
-  const start=performance.now();
-  const out=await diag.makeImageEntries(new File([blob],'synthetic-benchmark.png',{type:'image/png'}),0,1,{documentMode:'cards'});
-  const ms=Math.round(performance.now()-start);
-  try{
-   check(out.length===10&&new Set(out.map(e=>e.processed)).size===10,'Incorrect output count or alias');
-   const rows=[];
-   for(const e of out){
-    const scores=quads.map(q=>api.overlap(q,e.sourceQuad).iou),match=Math.max(...scores);
-    check(match>=.85&&e.denseEdgeEvidence?.sides===4&&e.manualPending===true&&e.cropVerified!==true,'Geometry or review gate failed');
-    const p=e.processed;
-    rows.push({quad:e.sourceQuad,match,sample:scores.indexOf(match)+1,w:p.width,h:p.height,pixels:await hash(p.getContext('2d').getImageData(0,0,p.width,p.height).data),manual:e.manualPending,proof:e.denseEdgeEvidence});
-   }
-   check(new Set(rows.map(r=>r.sample)).size===10,'Duplicate document');
-   const orig=out[0].original;
-   check(orig.width===W&&orig.height===H&&await hash(orig.getContext('2d').getImageData(0,0,W,H).data)===inputDigest,'Original changed');
-   return {ms,rows};
-  }finally{for(const v of new Set([...out.map(e=>e.processed),...out.map(e=>e.original)]))if(v&&v!==c)v.width=v.height=1;}
- }
+
+ const {c,quads}=fixture(10,45,true);
+ const hash=async canvas=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data))).map(v=>v.toString(16).padStart(2,'0')).join('');
+ const inputDigest=await hash(c);
+ const blob=await new Promise(r=>c.toBlob(r,'image/png'));check(blob?.size,'PNG encoding failed');
+ localStorage.removeItem('docfix_crop_mode');
+ const start=performance.now();
+ const list=await diag.makeImageEntries(new File([blob],'synthetic-editor.png',{type:'image/png'}),0,1,{documentMode:'cards'});
+ const importMs=Math.round(performance.now()-start);
+ let editorMs=0,eligible=0;
  try{
-  // One warmup per version, then alternate order on the same renderer.
-  const baseline=await trial(old),warm=await trial(current);
-  check(JSON.stringify(baseline.rows)===JSON.stringify(warm.rows),'Warmup results differ');
-  const times=[[],[]],apis=[old,current];
-  for(let k=0;k<3;k++){
-   for(const j of k%2?[1,0]:[0,1]){
-    const r=await trial(apis[j]);check(JSON.stringify(r.rows)===JSON.stringify(baseline.rows),'Crop result changed in trial '+k);
-    times[j].push(r.ms);console.log('WINDOWS_AB_TRIAL',JSON.stringify({trial:k+1,variant:j?'optimized':'baseline',ms:r.ms}));
-   }
-  }
-  check(await hash(g.getImageData(0,0,W,H).data)===inputDigest,'Source fixture mutated');
-  const median=a=>a.slice().sort((x,y)=>x-y)[1];
-  return {times,medians:times.map(median),matchedTrials:3,warmups:2,exactCropPixels:true,originalPreserved:true,allTenEdges:true,manualGatePreserved:true,inputDigest,scope:'same Windows Electron renderer, synthetic ten-card 45 degree complex background, complete makeImageEntries import; excludes file creation and output hashing'};
- }finally{window.DocFixOpenCV=current;c.width=c.height=1;}
+  check(list.length===10&&list.every(e=>e.manualPending===true&&e.cropVerified===false),'Unexpected source separation or review state');
+  check(list.every(e=>Math.max(...quads.map(q=>current.overlap(q,e.sourceQuad).iou))>=.85),'Unexpected geometry');
+  const original=list[0].original;
+  check(await hash(original)===inputDigest,'Original pixels changed at import');
+  entries=list;repaint();
+  const candidates=list.filter(e=>manual.denseReviewSuggestion(e,list,current.overlap)?.denseProof);
+  eligible=candidates.length;check(eligible>0,'No source-bound four-edge suggestions available');
+  const equalQuad=(a,b)=>a.length===b.length&&a.every((p,i)=>Math.abs(p.x-b[i].x)<1e-8&&Math.abs(p.y-b[i].y)<1e-8);
+  const e=candidates[0],idx=list.indexOf(e),previous=e.processed,prevQuad=JSON.stringify(e.sourceQuad);
+  const begin=performance.now();openCorrection(idx);editorMs=Math.round(performance.now()-begin);
+  check(!$('editor').hidden&&$('corners').querySelectorAll('.corner').length===4,'Four handles not visible');
+  check($('edit-suggestion').textContent.includes('Quattro bordi rilevati'),'Evidence label missing');
+  check(equalQuad(editQuad,rotatedQuad(e.sourceQuad,e.rotation||0)),'Incorrect initial corners');
+  const before=editQuad.map(p=>({...p})),r=editRotation;
+  $('edit-rotate').click();check(editRotation===(r+90)%360&&equalQuad(editQuad,rotatedQuad(before,90)),'Rotation geometry changed');
+  $('edit-left').click();check(editRotation===r&&equalQuad(editQuad,before),'Rotation round trip failed');
+  $('edit-nudge-right').click();check(!equalQuad(editQuad,before)&&window.DocFixScanner.validQuad(editQuad),'Precision nudge failed');
+  $('edit-cancel').click();check($('editor').hidden&&e.processed===previous&&JSON.stringify(e.sourceQuad)===prevQuad&&e.manualPending===true,'Cancel mutated entry');
+  const proof=e.denseEdgeEvidence,oldStrength=proof.strength;
+  proof.strength=31;check(!manual.rememberDenseProof(e),'Weak evidence registered');proof.strength=oldStrength;
+  openCorrection(idx);check(!$('edit-suggestion').textContent.includes('Quattro bordi rilevati'),'Revoked evidence displayed as proven');
+  $('edit-cancel').click();check(manual.rememberDenseProof(e),'Valid evidence could not be restored');
+  openCorrection(idx);$('edit-apply').click();
+  check($('editor').hidden&&e.manualPending===false&&e.cropVerified===true&&e.denseEdgeEvidence===undefined,'Manual apply failed');
+  check(list.filter(x=>x.manualPending).length===9,'Confirmation affected other documents');
+  check($('download-ready').disabled,'Cropped PDF gate unlocked prematurely');
+  await exportPdf();check($('status').textContent.includes('Prima conferma'),'Cropped PDF export not blocked');
+  check(await hash(original)===inputDigest,'Original pixels changed during editor');
+  return {scope:'synthetic Windows Electron editor, single import; not real photos',documents:list.length,eligible,importMs,editorMs,rotation:true,nudge:true,cancel:true,revocation:true,apply:true,pdfGate:true,originalPreserved:true};
+ }finally{if(!$('editor').hidden)closeCorrection();entries=[];for(const v of new Set([c,...list.map(e=>e.processed),...list.map(e=>e.original)]))if(v)v.width=v.height=1;}
 };
