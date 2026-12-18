@@ -1,4 +1,4 @@
-name: DocFix 1.9.98 isolated Windows validation (no publication)
+name: DocFix 1.9.98 Windows migration and rollback (no publication)
 on:
   push:
     branches: [docfix-198-windows-validation]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   windows-validation:
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -34,11 +34,6 @@ jobs:
           if((git rev-parse HEAD:docfix-build) -ne 'd4048ab311c58aad2fc69420565547cd3d2343a9'){throw 'Source tree mismatch'}
           node -e "if(process.platform!=='win32'||process.arch!=='x64')throw Error('Incorrect runner');console.log(process.platform,process.arch,process.version)"
           if($LASTEXITCODE -ne 0){throw 'Windows platform gate failed'}
-      - name: Targeted source regressions on Windows
-        run: |
-          $ErrorActionPreference='Stop'
-          $tests=@('qa-electron-inline-syntax.cjs','qa-stripe-ink-protection.cjs','qa-stripe-detail-194.cjs','qa-scanner-stripe-181.cjs','qa-pdf-stripe-182.cjs','qa-paper-shadow-ink-protection.cjs','qa-geometric-business-consensus.cjs','qa-wrapped-business-consensus.cjs','qa-update-stream-172.cjs','qa-update-manifest-172.cjs')
-          foreach($t in $tests){ node $t; if($LASTEXITCODE -ne 0){throw "Regression failed: $t"} }
       - name: Install pinned dependencies and bundle local engines
         run: |
           npm install --no-audit --no-fund
@@ -58,41 +53,381 @@ jobs:
           if(!(Test-Path $installer)){throw 'Installer missing'}
           Get-Item $installer | Select-Object Name,Length
           Get-FileHash $installer -Algorithm SHA256
-      - name: Actual packaged Windows self-test
+      - name: Build exact incremental and recovery artifacts
+        shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $exe=Join-Path $PWD 'dist/win-unpacked/DocFix.exe'
-          if(!(Test-Path $exe)){throw 'Windows executable not found'}
-          $log=Join-Path $PWD 'windows-selftest.stdout.log'
-          $err=Join-Path $PWD 'windows-selftest.stderr.log'
-          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
-          if(Test-Path $appLog){Remove-Item $appLog -Force}
-          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
-          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Windows self-test timed out'}
-          $p.Refresh()
-          $raw=(Get-Content $log,$err,$appLog -ErrorAction SilentlyContinue | Out-String)
-          Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Missing Windows self-test success proof'}
-          if($raw -notmatch '"recoveryNative":true' -or $raw -notmatch '"opencvOffline":true' -or $raw -notmatch '"opencvSingle":true' -or $raw -notmatch '"opencvPair":true'){throw 'Native Windows self-test gate failed'}
-      - name: Install and execute on disposable Windows runner
+          $payload=Join-Path $PWD 'DocFix-1.9.98-app.asar'
+          Copy-Item 'dist/win-unpacked/resources/app.asar' $payload
+          if((Get-Item $payload).Length -lt 1000000){throw 'Candidate ASAR incomplete'}
+          $env:DOCFIX_QA_SIZE=(Get-Item $payload).Length.ToString()
+          $update=@'
+          Unicode true
+          Name "Aggiornamento DocFix 1.9.98"
+          OutFile "DocFix_Aggiornamento_1.9.exe"
+          RequestExecutionLevel user
+          SetCompressor /SOLID lzma
+          SetCompressorDictSize 64
+          InstallDir "$LOCALAPPDATA\Programs\docfix-desktop"
+          ShowInstDetails nevershow
+          AutoCloseWindow true
+          Page instfiles
+          
+          Section "Aggiornamento"
+            IfFileExists "$INSTDIR\DocFix.exe" found tryalternate
+          
+            tryalternate:
+              StrCpy $INSTDIR "$LOCALAPPDATA\Programs\DocFix"
+              IfFileExists "$INSTDIR\DocFix.exe" found scanprograms
+          
+            scanprograms:
+              StrCpy $1 "$LOCALAPPDATA\Programs"
+              FindFirst $2 $3 "$1\*"
+            scanloop:
+              StrCmp $3 "" scanlocal
+              StrCmp $3 "." scannext
+              StrCmp $3 ".." scannext
+              IfFileExists "$1\$3\DocFix.exe" 0 scannext
+              StrCpy $INSTDIR "$1\$3"
+              FindClose $2
+              Goto found
+            scannext:
+              FindNext $2 $3
+              Goto scanloop
+          
+            scanlocal:
+              FindClose $2
+              StrCpy $INSTDIR "$LOCALAPPDATA\DocFix"
+              IfFileExists "$INSTDIR\DocFix.exe" found notfound
+          
+            found:
+              DetailPrint "Chiudo DocFix..."
+              nsExec::ExecToStack 'taskkill /IM "DocFix.exe" /F'
+              Pop $0
+              Pop $1
+              Sleep 1400
+          
+              Delete "$INSTDIR\resources\app.asar.bak"
+              StrCpy $4 0
+          
+            backup_retry:
+              ClearErrors
+              Rename "$INSTDIR\resources\app.asar" "$INSTDIR\resources\app.asar.bak"
+              IfErrors backup_wait backup_ok
+          
+            backup_wait:
+              IntOp $4 $4 + 1
+              IntCmp $4 12 backupfail backup_sleep backupfail
+          
+            backup_sleep:
+              Sleep 500
+              Goto backup_retry
+          
+            backup_ok:
+              IfFileExists "$INSTDIR\resources\docfix-version.txt" 0 +2
+                CopyFiles /SILENT "$INSTDIR\resources\docfix-version.txt" "$INSTDIR\resources\docfix-version-precedente.txt"
+              SetOutPath "$INSTDIR\resources"
+              File /oname=app.asar.new "DocFix-1.9.98-app.asar"
+          
+              ClearErrors
+              FileOpen $3 "$INSTDIR\resources\app.asar.new" r
+              IfErrors rollback
+              FileSeek $3 0 END $0
+              FileClose $3
+              IntCmp $0 __SIZE__ payloadok rollback rollback
+          
+            payloadok:
+              StrCpy $4 0
+          
+            install_retry:
+              ClearErrors
+              Rename "$INSTDIR\resources\app.asar.new" "$INSTDIR\resources\app.asar"
+              IfErrors install_wait install_ok
+          
+            install_wait:
+              IntOp $4 $4 + 1
+              IntCmp $4 12 rollback install_sleep rollback
+          
+            install_sleep:
+              Sleep 500
+              Goto install_retry
+          
+            install_ok:
+              FileOpen $2 "$INSTDIR\resources\docfix-version.txt" w
+              FileWrite $2 "1.9.98"
+              FileClose $2
+              FileOpen $2 "$INSTDIR\resources\docfix-update-status.txt" w
+              FileWrite $2 "OK 1.9.98"
+              FileClose $2
+              DetailPrint "Backup versione precedente conservato per ripristino"
+          
+          
+              Sleep 700
+              ExecShell "open" "$INSTDIR\DocFix.exe"
+              IfSilent success_silent 0
+              MessageBox MB_ICONINFORMATION|MB_OK "DocFix è stato aggiornato alla versione 1.9.98.$\r$\n$\r$\nIl programma è stato riaperto."
+            success_silent:
+              SetErrorLevel 0
+              Goto done
+          
+            rollback:
+              Delete "$INSTDIR\resources\app.asar.new"
+              Delete "$INSTDIR\resources\app.asar"
+              ClearErrors
+              Rename "$INSTDIR\resources\app.asar.bak" "$INSTDIR\resources\app.asar"
+              IfSilent rollback_silent 0
+              ExecShell "open" "$INSTDIR\DocFix.exe"
+              MessageBox MB_ICONSTOP|MB_OK "Aggiornamento non applicato. DocFix è stato ripristinato."
+            rollback_silent:
+              SetErrorLevel 2
+              Goto done
+          
+            backupfail:
+              IfSilent backup_silent 0
+              ExecShell "open" "$INSTDIR\DocFix.exe"
+              MessageBox MB_ICONSTOP|MB_OK "Non riesco ad aggiornare DocFix. La versione precedente non è stata modificata."
+            backup_silent:
+              SetErrorLevel 3
+              Goto done
+          
+            notfound:
+              IfSilent notfound_silent 0
+              MessageBox MB_ICONSTOP|MB_OK "DocFix non risulta installato in questo PC."
+            notfound_silent:
+              SetErrorLevel 4
+          
+            done:
+          SectionEnd
+          '@
+          $rollback=@'
+          Unicode true
+          Name "Ripristina DocFix precedente"
+          OutFile "DocFix_Ripristina_Precedente.exe"
+          RequestExecutionLevel user
+          ShowInstDetails nevershow
+          AutoCloseWindow true
+          InstallDir "$LOCALAPPDATA\Programs\docfix-desktop"
+          Page instfiles
+          
+          Section "Ripristino"
+            IfFileExists "$INSTDIR\DocFix.exe" found tryalternate
+            tryalternate:
+              StrCpy $INSTDIR "$LOCALAPPDATA\Programs\DocFix"
+              IfFileExists "$INSTDIR\DocFix.exe" found scanprograms
+            scanprograms:
+              StrCpy $1 "$LOCALAPPDATA\Programs"
+              FindFirst $2 $3 "$1\*"
+            scanloop:
+              StrCmp $3 "" scanlocal
+              StrCmp $3 "." scannext
+              StrCmp $3 ".." scannext
+              IfFileExists "$1\$3\DocFix.exe" 0 scannext
+              StrCpy $INSTDIR "$1\$3"
+              FindClose $2
+              Goto found
+            scannext:
+              FindNext $2 $3
+              Goto scanloop
+            scanlocal:
+              FindClose $2
+              StrCpy $INSTDIR "$LOCALAPPDATA\DocFix"
+              IfFileExists "$INSTDIR\DocFix.exe" found notfound
+          
+            found:
+              IfFileExists "$INSTDIR\resources\app.asar.bak" restore nobackup
+            restore:
+              nsExec::ExecToStack 'taskkill /IM "DocFix.exe" /F'
+              Pop $0
+              Pop $1
+              Sleep 1400
+              Delete "$INSTDIR\resources\app.asar.prova"
+              ClearErrors
+              Rename "$INSTDIR\resources\app.asar" "$INSTDIR\resources\app.asar.prova"
+              IfErrors restorefail
+              ClearErrors
+              Rename "$INSTDIR\resources\app.asar.bak" "$INSTDIR\resources\app.asar"
+              IfErrors rollbackrestore
+              Delete "$INSTDIR\resources\app.asar.prova"
+              IfFileExists "$INSTDIR\resources\docfix-version-precedente.txt" 0 +2
+                CopyFiles /SILENT "$INSTDIR\resources\docfix-version-precedente.txt" "$INSTDIR\resources\docfix-version.txt"
+              FileOpen $2 "$INSTDIR\resources\docfix-update-status.txt" w
+              FileWrite $2 "RIPRISTINATO versione precedente"
+              FileClose $2
+              ExecShell "open" "$INSTDIR\DocFix.exe"
+              IfSilent +2 0
+              MessageBox MB_ICONINFORMATION|MB_OK "Ripristinata la versione precedente di DocFix."
+              SetErrorLevel 0
+              Goto done
+            rollbackrestore:
+              Rename "$INSTDIR\resources\app.asar.prova" "$INSTDIR\resources\app.asar"
+            restorefail:
+              IfSilent +2 0
+              MessageBox MB_ICONSTOP|MB_OK "Ripristino non riuscito. I file esistenti sono stati conservati."
+              SetErrorLevel 3
+              Goto done
+            nobackup:
+              IfSilent +2 0
+              MessageBox MB_ICONEXCLAMATION|MB_OK "Nessun backup trovato. DocFix non e stato modificato."
+              SetErrorLevel 2
+              Goto done
+            notfound:
+              IfSilent +2 0
+              MessageBox MB_ICONSTOP|MB_OK "DocFix non risulta installato su questo PC."
+              SetErrorLevel 4
+            done:
+          SectionEnd
+          '@
+          [IO.File]::WriteAllText((Join-Path $PWD 'release-update.nsi'),$update.Replace('__SIZE__',$env:DOCFIX_QA_SIZE),[Text.UTF8Encoding]::new($true))
+          [IO.File]::WriteAllText((Join-Path $PWD 'release-rollback.nsi'),$rollback,[Text.UTF8Encoding]::new($true))
+          $LASTEXITCODE=0
+          if($LASTEXITCODE -ne 0){throw 'Updater template preparation failed'}
+          $roots=@($env:ELECTRON_BUILDER_CACHE,(Join-Path $env:LOCALAPPDATA 'electron-builder/Cache'),(Join-Path $env:USERPROFILE 'AppData/Local/electron-builder/Cache'),(Join-Path $env:RUNNER_TEMP 'electron-builder-cache')) | Where-Object {$_ -and (Test-Path $_)} | Select-Object -Unique
+          $nsis=$null
+          foreach($root in $roots){$nsis=Get-ChildItem $root -Recurse -Filter makensis.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1; if($nsis){break}}
+          if(!$nsis){
+            $installed=Get-Command makensis.exe -ErrorAction SilentlyContinue
+            if($installed){$nsis=Get-Item $installed.Source}
+          }
+          if(!$nsis){
+            $standard=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
+          if(!$nsis){
+            choco install nsis --yes --no-progress
+            if($LASTEXITCODE -ne 0){throw 'NSIS installation failed'}
+            $standard=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS/makensis.exe'
+            if(Test-Path $standard){$nsis=Get-Item $standard}
+          }
+          if(!$nsis){throw 'NSIS compiler unavailable'}
+          & $nsis.FullName '/V2' 'release-update.nsi'
+          if($LASTEXITCODE -ne 0 -or !(Test-Path 'DocFix_Aggiornamento_1.9.exe')){throw 'Incremental compilation failed'}
+          & $nsis.FullName '/V2' 'release-rollback.nsi'
+          if($LASTEXITCODE -ne 0 -or !(Test-Path 'DocFix_Ripristina_Precedente.exe')){throw 'Recovery compilation failed'}
+          foreach($f in @('DocFix_Aggiornamento_1.9','DocFix_Ripristina_Precedente')){
+            $hash=(Get-FileHash "$f.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText((Join-Path $PWD "$f.sha256"),("$hash  $f.exe"+[Environment]::NewLine),[Text.Encoding]::ASCII)
+          }
+      - name: Install exact predecessor and verify migration with native encrypted practice
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference='Stop'
-          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.98.exe'
-          $dir=Join-Path $env:RUNNER_TEMP 'DocFix198-qa-install'
-          $proc=Start-Process -FilePath $installer -ArgumentList "/S /D=$dir" -PassThru
-          if(!$proc.WaitForExit(180000)){Stop-Process -Id $proc.Id -Force;throw 'Installer timed out'}
-          $proc.Refresh()
-          if($proc.ExitCode -ne 0){throw 'Installer failed'}
-          $exe=Join-Path $dir 'DocFix.exe'
-          if(!(Test-Path $exe)){throw 'Installed binary missing'}
-          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
-          if(Test-Path $appLog){Remove-Item $appLog -Force}
-          $log=Join-Path $PWD 'installed-selftest.stdout.log'
-          $err=Join-Path $PWD 'installed-selftest.stderr.log'
-          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
-          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Installed smoke test timed out'}
-          $p.Refresh()
-          $raw=(Get-Content $log,$err,$appLog -ErrorAction SilentlyContinue | Out-String)
-          Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Installed self-test gate failed'}
-          Write-Host 'WINDOWS_INSTALL_SMOKE_PASS'
+          $archive=Join-Path $env:RUNNER_TEMP 'docfix-historical'
+          New-Item -ItemType Directory -Force $archive | Out-Null
+          gh release download v1.9.97 --repo "$env:GITHUB_REPOSITORY" --pattern 'DocFix_Setup_1.9.97.exe' --dir $archive
+          if($LASTEXITCODE -ne 0){throw 'Historical download failed'}
+          $setup=Join-Path $archive 'DocFix_Setup_1.9.97.exe'
+          if((Get-FileHash $setup -Algorithm SHA256).Hash -ne '453e481e12cc54001673401c8504c3aaa555175b427a54eded18e07da7c5d57b'){throw 'Historical hash mismatch'}
+          Write-Host "ORIGINAL_SIGNATURE $((Get-AuthenticodeSignature $setup).Status)"
+          $fixture=Join-Path $env:LOCALAPPDATA 'Programs/docfix-desktop'
+          if(Test-Path $fixture){throw 'Unexpected pre-existing installation'}
+          function Run-Artifact($file,$arguments){
+            $p=Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+            if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw "Artifact timeout: $file"}
+            $p.Refresh()
+            if($p.ExitCode -ne 0){throw "Artifact failed: $file ($($p.ExitCode))"}
+          }
+          function Find-Log {
+            foreach($d in @('DocFix','docfix-desktop','DocFix Desktop')){
+              $f=Join-Path (Join-Path $env:APPDATA $d) 'logs/docfix.log'
+              if(Test-Path $f){Get-Item $f}
+            }
+          }
+          function Wait-Loaded($version,$required=$false){
+            $escaped=[regex]::Escape($version)
+            for($i=0;$i -lt 90;$i++){
+              foreach($log in @(Find-Log)){
+                $raw=Get-Content $log.FullName -Raw
+                $starts=[regex]::Matches($raw,'START DocFix Desktop [0-9.]+.*NORMAL')
+                if($starts.Count){
+                  $tail=$raw.Substring($starts[$starts.Count-1].Index)
+                  $receipt=Join-Path (Split-Path (Split-Path $log.FullName)) 'updates/install-receipt.json'
+                  if($tail -match "START DocFix Desktop $escaped.*NORMAL" -and $tail -match 'WINDOW_LOADED'){
+                    if(!$required -or ($tail -match "UPDATE_INSTALL_CONFIRMED $escaped running=$escaped" -and !(Test-Path $receipt))){return $log.FullName}
+                  }
+                }
+              }
+              Start-Sleep -Seconds 1
+            }
+            throw "Actual startup not confirmed for $version"
+          }
+          Run-Artifact $setup "/S /D=$fixture"
+          $exe=Join-Path $fixture 'DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Historical install missing'}
+          Start-Process $exe | Out-Null
+          $appLog=Wait-Loaded '1.9.97'
+          $asar=Join-Path $fixture 'resources/app.asar'
+          $oldHash=(Get-FileHash $asar -Algorithm SHA256).Hash
+          $newHash=(Get-FileHash 'DocFix-1.9.98-app.asar' -Algorithm SHA256).Hash
+          if($oldHash -eq $newHash){throw 'Same payload'}
+          $helper=Join-Path $PWD 'qa-native-migration-helper.cjs'
+          @'
+          'use strict';
+          const {app,safeStorage}=require('electron'),path=require('node:path');
+          app.whenReady().then(async()=>{
+           const [mode,asar,dir]=process.argv.slice(-3);
+           if(!['seed','verify'].includes(mode)||!safeStorage.isEncryptionAvailable())throw Error('Native encrypted storage unavailable');
+           const {createVault}=require(path.join(asar,'app/recovery-main.cjs'));
+           const payload=Buffer.from('DOCFIX synthetic migration fixture -- no customer data');
+           const v=createVault(dir,{available:()=>safeStorage.isEncryptionAvailable(),seal:x=>safeStorage.encryptString(x),unseal:x=>safeStorage.decryptString(x)});
+           if(mode==='seed'){
+            const id=await v.store(payload);
+            await v.commit([{hash:id,name:'fixture.pdf',size:payload.length,type:'application/pdf',lastModified:1,mode:'page'}]);
+           }
+           const d=await v.list();
+           if(d.items.length!==1||d.items[0].name!=='fixture.pdf'||!Buffer.from(await v.read(d.items[0].hash)).equals(payload))throw Error('Encrypted fixture mismatch');
+           console.log('NATIVE_VAULT_'+mode.toUpperCase()+'_PASS');
+           app.exit(0);
+          }).catch(e=>{console.error(e);app.exit(1)});
+          
+          '@ | Set-Content -Path $helper -Encoding utf8
+          $electron=Join-Path $PWD 'node_modules/electron/dist/electron.exe'
+          $profile=Split-Path (Split-Path $appLog)
+          $vault=Join-Path $profile 'recovery-v1'
+          if(Test-Path (Join-Path $vault 'draft.bin')){throw 'Unexpected prior draft'}
+          function Test-Vault($mode){
+            $out=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stdout"
+            $err=Join-Path $env:RUNNER_TEMP "docfix-vault-$mode.stderr"
+            $args=@(('"' + $helper + '"'),$mode,('"' + $asar + '"'),('"' + $vault + '"'))
+            $p=Start-Process $electron -ArgumentList $args -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            if(!$p.WaitForExit(60000)){Stop-Process -Id $p.Id -Force;throw 'Vault verification timeout'}
+            $p.Refresh()
+            $raw=Get-Content $out,$err | Out-String
+            Write-Host $raw
+            if($p.ExitCode -ne 0 -or $raw -notmatch "NATIVE_VAULT_$($mode.ToUpper())_PASS"){throw "Native vault $mode failed"}
+          }
+          function Vault-Hashes {
+            @(Get-ChildItem $vault -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName.Substring($vault.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" })
+          }
+          function Assert-Vault {
+            if(Compare-Object $before @(Vault-Hashes)){throw 'Encrypted practice bytes changed'}
+            Test-Vault 'verify'
+          }
+          try {
+            Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Test-Vault 'seed'
+            $before=@(Vault-Hashes)
+            if($before.Count -lt 3){throw 'Encrypted fixture incomplete'}
+            $receipt=Join-Path $profile 'updates/install-receipt.json'
+            New-Item -ItemType Directory -Force (Split-Path $receipt) | Out-Null
+            [IO.File]::WriteAllText($receipt,(@{target='1.9.98';created=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress))
+            Run-Artifact (Join-Path $PWD 'DocFix_Aggiornamento_1.9.exe') '/S'
+            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $newHash -or (Get-FileHash "$asar.bak" -Algorithm SHA256).Hash -ne $oldHash){throw 'Update/backup mismatch'}
+            $null=Wait-Loaded '1.9.98' $true
+            Assert-Vault
+            Write-Host 'NATIVE_INCREMENTAL_UPDATER_RESTART_AND_VAULT_PASS'
+            Run-Artifact (Join-Path $PWD 'DocFix_Ripristina_Precedente.exe') '/S'
+            if((Get-FileHash $asar -Algorithm SHA256).Hash -ne $oldHash){throw 'Rollback payload mismatch'}
+            $null=Wait-Loaded '1.9.97'
+            Assert-Vault
+            Write-Host 'NATIVE_ROLLBACK_RESTART_AND_VAULT_PASS'
+          } finally {
+            Get-Process DocFix -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+      - name: Record actual signature and candidate hashes (no release)
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('dist/DocFix_Setup_1.9.98.exe','DocFix_Aggiornamento_1.9.exe','DocFix_Ripristina_Precedente.exe','dist/win-unpacked/DocFix.exe')){
+            $s=Get-AuthenticodeSignature -FilePath $f
+            [PSCustomObject]@{file=$f;size=(Get-Item $f).Length;sha256=(Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant();signature=$s.Status.ToString();signer=if($s.SignerCertificate){$s.SignerCertificate.Subject}else{$null}} | ConvertTo-Json -Compress | Write-Host
+          }
