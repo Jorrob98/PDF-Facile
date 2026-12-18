@@ -1,0 +1,98 @@
+name: DocFix 1.9.98 isolated Windows validation (no publication)
+on:
+  push:
+    branches: [docfix-198-windows-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docfix-198-windows-validation
+  cancel-in-progress: false
+jobs:
+  windows-validation:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: docfix-build
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm unchanged source tree and Windows platform
+        working-directory: .
+        run: |
+          $ErrorActionPreference='Stop'
+          git config core.autocrlf false
+          git checkout-index --force --all
+          if((git rev-parse HEAD:docfix-build) -ne 'd4048ab311c58aad2fc69420565547cd3d2343a9'){throw 'Source tree mismatch'}
+          node -e "if(process.platform!=='win32'||process.arch!=='x64')throw Error('Incorrect runner');console.log(process.platform,process.arch,process.version)"
+          if($LASTEXITCODE -ne 0){throw 'Windows platform gate failed'}
+      - name: Targeted source regressions on Windows
+        run: |
+          $ErrorActionPreference='Stop'
+          $tests=@('qa-electron-inline-syntax.cjs','qa-stripe-ink-protection.cjs','qa-stripe-detail-194.cjs','qa-scanner-stripe-181.cjs','qa-pdf-stripe-182.cjs','qa-paper-shadow-ink-protection.cjs','qa-geometric-business-consensus.cjs','qa-wrapped-business-consensus.cjs','qa-update-stream-172.cjs','qa-update-manifest-172.cjs')
+          foreach($t in $tests){ node $t; if($LASTEXITCODE -ne 0){throw "Regression failed: $t"} }
+      - name: Install pinned dependencies and bundle local engines
+        run: |
+          npm install --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){throw 'Dependency installation failed'}
+          npm run prepare-vendor
+          if($LASTEXITCODE -ne 0){throw 'Vendor preparation failed'}
+      - name: Stamp temporary 1.9.98 build only
+        run: |
+          node -e "const fs=require('fs');const path=require('path');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.98';p.build.win.artifactName='DocFix_Setup_1.9.98.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));function patch(f){const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replaceAll('1.9.34','1.9.98'));}patch('main.js');patch('preload.js');function walk(d){for(const x of fs.readdirSync(d,{withFileTypes:true})){if(x.name==='vendor')continue;const f=path.join(d,x.name);if(x.isDirectory())walk(f);else if(/\.(html|js|json)$/.test(f))patch(f);}}walk('app');"
+          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
+      - name: Build unsigned Windows installer for disposable runner only
+        run: |
+          npm run dist
+          if($LASTEXITCODE -ne 0){throw 'Build failed'}
+          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.98.exe'
+          if(!(Test-Path $installer)){throw 'Installer missing'}
+          Get-Item $installer | Select-Object Name,Length
+          Get-FileHash $installer -Algorithm SHA256
+      - name: Actual packaged Windows self-test
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $PWD 'dist/win-unpacked/DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Windows executable not found'}
+          $log=Join-Path $PWD 'windows-selftest.stdout.log'
+          $err=Join-Path $PWD 'windows-selftest.stderr.log'
+          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
+          if(Test-Path $appLog){Remove-Item $appLog -Force}
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Windows self-test timed out'}
+          $p.Refresh()
+          $raw=(Get-Content $log,$err,$appLog -ErrorAction SilentlyContinue | Out-String)
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Missing Windows self-test success proof'}
+          if($raw -notmatch '"recoveryNative":true' -or $raw -notmatch '"opencvOffline":true' -or $raw -notmatch '"opencvSingle":true' -or $raw -notmatch '"opencvPair":true'){throw 'Native Windows self-test gate failed'}
+      - name: Install and execute on disposable Windows runner
+        run: |
+          $ErrorActionPreference='Stop'
+          $installer=Join-Path $PWD 'dist/DocFix_Setup_1.9.98.exe'
+          $dir=Join-Path $env:RUNNER_TEMP 'DocFix198-qa-install'
+          $proc=Start-Process -FilePath $installer -ArgumentList "/S /D=$dir" -PassThru
+          if(!$proc.WaitForExit(180000)){Stop-Process -Id $proc.Id -Force;throw 'Installer timed out'}
+          $proc.Refresh()
+          if($proc.ExitCode -ne 0){throw 'Installer failed'}
+          $exe=Join-Path $dir 'DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Installed binary missing'}
+          $appLog=Join-Path $env:APPDATA 'DocFix/logs/docfix.log'
+          if(Test-Path $appLog){Remove-Item $appLog -Force}
+          $log=Join-Path $PWD 'installed-selftest.stdout.log'
+          $err=Join-Path $PWD 'installed-selftest.stderr.log'
+          $p=Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+          if(!$p.WaitForExit(240000)){Stop-Process -Id $p.Id -Force;throw 'Installed smoke test timed out'}
+          $p.Refresh()
+          $raw=(Get-Content $log,$err,$appLog -ErrorAction SilentlyContinue | Out-String)
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Installed self-test gate failed'}
+          Write-Host 'WINDOWS_INSTALL_SMOKE_PASS'
