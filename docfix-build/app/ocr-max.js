@@ -380,11 +380,49 @@ function wrappedBusinessFields(text){
  }
  return out;
 }
+// Use bounded TSV word boxes only for explicit labels split by OCR whitespace.
+// A different block, page, column, competing line or uncertain word vetoes a match.
+function geometricBusinessFields(text,tsv,w,h){
+ if(typeof tsv!=='string'||tsv.length>1048576||typeof text!=='string'||text.length>100000||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>10000||h>10000)return [];
+ const rows=tsv.split(/\r?\n/),header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
+ if(rows[0]!==header||rows.length>10000)return [];
+ const lines=new Map(),key=s=>s.trim().replace(/\s+/g,' ').toUpperCase();let words=0;
+ for(const row of rows.slice(1)){
+  if(!row)continue;
+  const a=row.split('\t');if(a[0]!=='5')continue;
+  if(a.length!==12||++words>4096||a.slice(1,10).some(v=>!/^\d+$/.test(v)))return [];
+  const [page,block,par,line,word,x,y,bw,bh]=a.slice(1,10).map(Number),conf=Number(a[10]),value=a[11].trim();
+  if(![page,block,par,line,word,x,y,bw,bh].every(Number.isSafeInteger)||Math.min(page,block,par,line,word,bw,bh)<1||x+bw>w||y+bh>h||!Number.isFinite(conf)||conf<0||conf>100||!value||value.length>120||/[\f\r\n]/.test(value))return [];
+  const id=[page,block,par,line].join('/');let z=lines.get(id);
+  if(!z){if(lines.size>=512)return [];z={page,block,x,y,r:x+bw,b:y+bh,conf,words:[],last:0};lines.set(id,z);}
+  if(word<=z.last)return [];
+  z.last=word;z.words.push(value);z.x=Math.min(z.x,x);z.y=Math.min(z.y,y);z.r=Math.max(z.r,x+bw);z.b=Math.max(z.b,y+bh);z.conf=Math.min(z.conf,conf);
+ }
+ const all=[...lines.values()].map(z=>({...z,text:z.words.join(' ')})),plain=text.split(/\r?\n/),out=[];
+ for(let i=0;i+1<all.length;i++){
+  const a=all[i],b=all[i+1];if(a.page!==b.page||a.block!==b.block||Math.min(a.conf,b.conf)<80)continue;
+  const ah=a.b-a.y,bh=b.b-b.y,scale=Math.max(ah,bh),gap=b.y-a.b;
+  if(Math.min(ah,bh)<.6*scale||gap<0||gap>1.5*scale||Math.abs(a.x-b.x)>.6*scale)continue;
+  // Refuse parallel columns or another intervening line, even in a different block.
+  if(all.some((z,j)=>j!==i&&j!==i+1&&z.page===a.page&&z.y<b.b&&z.b>a.y))continue;
+  const proposed=wrappedBusinessFields(a.text+'\n'+b.text);if(proposed.length!==1)continue;
+  // TSV must agree with the exact recognized text and an adjacent or blank-line split.
+  // Never jump over a page break, another label or any nonempty text.
+  let occurrences=0;
+  for(let k=0;k<plain.length;k++){
+   if(/[\f\r]/.test(plain[k])||key(plain[k])!==key(a.text))continue;
+   let j=k+1;while(j<plain.length&&j-k<=4&&/^[ \t]*$/.test(plain[j]))j++;
+   if(j-k<=4&&j<plain.length&&!/[\f\r]/.test(plain[j])&&key(plain[j])===key(b.text))occurrences++;
+  }
+  if(occurrences===1)out.push(proposed[0]);
+ }
+ return out;
+}
 function reconcileBusinessFields(fields,results,errors){
  const key=v=>String(v||'').trim().replace(/\s+/g,' ').toUpperCase();
  const byRole=new Map();
  for(const r of results||[]){
-  for(const f of [...businessFields(r?.text,true),...wrappedBusinessFields(r?.text)]){
+  for(const f of [...businessFields(r?.text,true),...(Array.isArray(r?.geometryRoles)?r.geometryRoles:[])]){
    if(!byRole.has(f.name))byRole.set(f.name,new Map());
    const values=byRole.get(f.name),k=key(f.value);
    if(!values.has(k))values.set(k,{field:f,votes:new Set()});
@@ -426,11 +464,13 @@ function localScore(r){
  const chars=String(r.text||'').length,alnum=(String(r.text||'').match(/[A-Za-z0-9]/g)||[]).length/Math.max(1,chars);
  return conf*.68+Math.min(1,tokens.length/35)*.12+Math.min(1,validated/3)*.15+alnum*.05;
 }
-async function recognizeOne(w,canvas,psm){
+async function recognizeOne(w,canvas,psm,withGeometry=false){
  return boundedOcr(async()=>{
   await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});
-  const r=await w.recognize(canvas);
-  return {text:String(r?.data?.text||'').trim(),confidence:Number(r?.data?.confidence)||0};
+  const r=await (withGeometry?w.recognize(canvas,{}, {text:true,tsv:true}):w.recognize(canvas));
+  const text=String(r?.data?.text||'').trim(),confidence=Number(r?.data?.confidence)||0;
+  const geometryRoles=withGeometry?geometricBusinessFields(text,r?.data?.tsv,canvas.width,canvas.height):[];
+  return {text,confidence,...(geometryRoles.length?{geometryRoles}:{})};
  },20000);
 }
 // OCR-only rescue for uneven exposure; no change to the original or PDF.
@@ -676,7 +716,7 @@ async function localMultiPass(source,current=()=>true,full=false){
    if(!current())return;
    let c=null;
    try{c=make();if(!c)return;if(!c.width||!c.height)throw Error('Anteprima OCR non valida');
-    const r=await recognizeOne(w,c,psm);
+    const r=await recognizeOne(w,c,psm,true);
     if(current())results.push({...r,name,score:localScore(r)});
    }catch(e){if(String(e?.message||e)==='Tempo massimo OCR locale superato')throw e;console.warn('OCR pass failed',name,e);}
    finally{if(c&&c!==natural&&c!==source)c.width=c.height=1;}

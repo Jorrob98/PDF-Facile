@@ -1,7 +1,13 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-function extract(s){const i=s.indexOf("function businessFields("),j=s.indexOf("function validatedFields(",i);if(i<0||j<=i)throw Error("OCR source fragment missing");return new Function(s.slice(i,j)+";return {businessFields,reconcileBusinessFields};")()}
-function runCase(f,c){const [label,initial,results,expected,errorCount]=c,errors=[];const out=f.reconcileBusinessFields(f.businessFields(initial),results,errors).map(x=>[x.name,x.value]);if(JSON.stringify(out)!==JSON.stringify(expected)||errors.length!==errorCount)throw Error(label+": "+JSON.stringify({out,errors}));}
+function extract(s){const i=s.indexOf("function businessFields("),j=s.indexOf("function validatedFields(",i);if(i<0||j<=i)throw Error("OCR source fragment missing");return new Function(s.slice(i,j)+";return {businessFields,reconcileBusinessFields,geometricBusinessFields};")()}
+function runCase(f,c){const [label,initial,results,expected,errorCount]=c,errors=[];const out=f.reconcileBusinessFields(f.businessFields(initial),results.map(r=>withGeometry(f,r)),errors).map(x=>[x.name,x.value]);if(JSON.stringify(out)!==JSON.stringify(expected)||errors.length!==errorCount)throw Error(label+": "+JSON.stringify({out,errors}));}
+function withGeometry(f,r){
+ const header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
+ if(/[\f\r]/.test(r.text)||/\n[ \t]*\n/.test(r.text))return r;
+ const rows=r.text.split('\n').map((line,i)=>[5,1,1,i+1,1,1,50,50+i*60,200,30,95,line.trim()].join('\t'));
+ return {...r,geometryRoles:f.geometricBusinessFields(r.text,header+'\n'+rows.join('\n'),1000,1000)};
+}
 const cases=[
   [
     "vendor two passes",
