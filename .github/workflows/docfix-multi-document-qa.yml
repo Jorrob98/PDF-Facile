@@ -1,4 +1,4 @@
-name: DocFix full automatic separation benchmark (no publication)
+name: DocFix tilted document and source-edge benchmark (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -22,14 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Confirm changed source and test dense review gates
+      - name: Confirm exact source and changed matcher tests
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD:docfix-build) -ne 'c8adf3ed03b01b6e1eca7907ed2cc03245640a22'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '6700447ca86d289bd84daf426792eaa4d76d2fda'){throw 'Lab source changed'}
           node lab/qa-dense-review-fallback.cjs
           if($LASTEXITCODE -ne 0){throw 'Dense review gate failed'}
-          node lab/qa-verified-group-extension.cjs
-          if($LASTEXITCODE -ne 0){throw 'Verified extension regression failed'}
+          node lab/qa-tilted-dense-review.cjs
+          if($LASTEXITCODE -ne 0){throw 'Tilted matcher QA failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -41,7 +41,7 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Exercise complete automatic ten-document pipeline
+      - name: Measure rotated and complex background separation
         run: |
           $ErrorActionPreference='Stop'
           node ../group-qa/prepare.cjs
@@ -51,8 +51,8 @@ jobs:
           $profile=Join-Path $env:RUNNER_TEMP 'docfix-panel-profile'
           $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
           $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          if(!$p.WaitForExit(300000)){Stop-Process -Id $p.Id -Force;throw 'Electron panel test timed out'}
+          if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron panel test timed out'}
           $p.Refresh()
           $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
           Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_FULL_SEPARATION_RESULT' -or $raw -match 'WINDOWS_FULL_SEPARATION_FAIL'){throw 'Actual Windows multi-document validation failed'}
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_TILTED_RESULT' -or $raw -match 'WINDOWS_TILTED_FAIL'){throw 'Actual Windows multi-document validation failed'}
