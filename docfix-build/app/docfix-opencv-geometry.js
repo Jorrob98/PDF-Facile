@@ -201,6 +201,29 @@
   }
   return signals;
  }
+ function paleForegroundSignals(gray,w,h){
+  const n=w*h;
+  if(!Number.isInteger(w)||!Number.isInteger(h)||w<120||h<120||n>640*640||gray?.length!==n)return null;
+  const strips=[[],[],[],[]],mx=Math.max(2,Math.round(w*.04)),my=Math.max(2,Math.round(h*.04));
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
+   const v=gray[y*w+x];if(x<mx)strips[0].push(v);if(x>=w-mx)strips[1].push(v);
+   if(y<my)strips[2].push(v);if(y>=h-my)strips[3].push(v);
+  }
+  const med=a=>{a.sort((x,y)=>x-y);return a[a.length>>1]};
+  const limits=strips.map(med),floor=Math.max(...limits);
+  // A near-white or ambiguous frame is not suitable for this rescue.
+  if(!Number.isFinite(floor)||floor>180)return null;
+  const raw=new Uint8Array(n),relative=new Uint8Array(n);
+  let occupied=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const k=y*w+x,v=gray[k],bx=limits[0]+(limits[1]-limits[0])*x/(w-1),by=limits[2]+(limits[3]-limits[2])*y/(h-1);
+   raw[k]=v;
+   relative[k]=Math.max(0,Math.round(v-Math.max(bx,by)));
+   if(v>floor+35)occupied++;
+  }
+  if(occupied<n*.075||occupied>n*.60)return null;
+  return {raw,relative,threshold:Math.max(135,floor+35)};
+ }
  function rotatedRegionEligible(b,o,m,w,h){
   const rw=o?.size?.width,rh=o?.size?.height;
   if(![b?.width,b?.height,rw,rh,m,w,h].every(Number.isFinite)||Math.min(rw,rh,b.width,b.height)<35||w<=0||h<=0)return false;
@@ -262,7 +285,15 @@
    groups.length=0;
    collectGroups([['bg-horizontal',horizontal,15],['bg-horizontal',horizontal,23],['bg-vertical',vertical,15],['bg-vertical',vertical,23],['ink',ink,12],['ink',ink,22]],[.018,.03,.045],true,true);
    const tilted=agreeTextureGroups(groups,.003);
-   return tilted.length>=4?tilted:[];
+   if(tilted.length>=4)return tilted;
+   // Last rescue: foreground luminance and positive backdrop residual.
+   // Their agreement is a location hypothesis, not a physical edge proof.
+   const pale=paleForegroundSignals(gray.data,w,h);
+   if(!pale)return [];
+   groups.length=0;
+   collectGroups([['pale-global',pale.raw,pale.threshold],['pale-global',pale.raw,pale.threshold+18],['pale-relative',pale.relative,35],['pale-relative',pale.relative,50]],[.018,.03],true,true);
+   const rescue=agreeTextureGroups(groups,.003);
+   return rescue.length>=4?rescue:[];
   }finally{for(const m of owned.reverse())try{m.delete();}catch{}c.width=c.height=1;}
  }
  function agreeTextureGroups(groups,padding=.012){
