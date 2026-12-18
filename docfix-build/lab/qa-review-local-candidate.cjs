@@ -20,3 +20,26 @@ for(const [p,a,status,review] of cases){
  assert.equal(r.text,norm(p));assert.equal(r.status,status);assert.equal(r.review,review);assert.equal(r.consensusVotes,0);assert.equal(r.alternative,review?norm(a):null);
 }
 console.log('PASS '+cases.length+' review-only guard cases; no primary replacement or additional consensus votes');
+
+// New evidence from the saved 36-fixture benchmark: matching high-confidence
+// labels without values must be flagged, not treated as independent proof.
+const more=[
+ ['ACQUI','ACQUI','incomplete-field',true,null],
+ ['CODICE','CODICE','incomplete-field',true,null],
+ ['CODICE FISCALE:','CODICE FISCALE:','incomplete-field',true,null],
+ ['PATENTE','', 'incomplete-field',true,null],
+ ['LIBRETTO','LIBRETTO','incomplete-field',true,null],
+ ['DATA','DATA','incomplete-field',true,null],
+ ['NOME: ESEMPIO','NOME: ESEMPIO','same-reading',false,null],
+ ['TARGA: ZZ000ZZ','TARGA: ZZ000ZZ','same-reading',false,null],
+ ['CODICE','CODICE FISCALE: ESEMPIO','conflicting-reading',true,'CODICE FISCALE: ESEMPIO'],
+ ['AB','AB','same-reading',false,null]
+];
+const fs=require('node:fs'),path=require('node:path');
+const browser={};new Function('window',fs.readFileSync(path.join(__dirname,'..','app','ocr-local-review.js'),'utf8'))(browser);
+const appGuard=browser.DocFixLocalBackgroundReview.reviewLocalCandidate;
+for(const [p,a,status,review,alternative] of more){
+ const r=f(p,a);assert.equal(r.status,status);assert.equal(r.review,review);assert.equal(r.alternative,alternative);assert.equal(r.consensusVotes,0);assert.equal(r.text,p);assert.deepEqual(appGuard(p,a),r);
+}
+for(const [p,a] of cases)assert.deepEqual(appGuard(p,a),f(p,a));
+console.log('PASS '+more.length+' incomplete-field cases and browser/lab parity');

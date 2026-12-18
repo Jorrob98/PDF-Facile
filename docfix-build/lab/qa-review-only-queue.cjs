@@ -31,11 +31,19 @@ async function run(){
   else {assert.equal(e.ocrResult,original);if(type!=='removed')assert.equal(e.ocrState,'queued');}
   assert.equal(t.counts().primaryCalls,0);assert.equal(t.counts().pairCalls,0);count++;
  }
+ const incomplete=setup();incomplete.entry.ocrResult.text='CODICE';
+ const originalIncomplete=incomplete.entry.ocrResult;
+ incomplete.setAction(async()=>({status:'incomplete-field',review:true,alternative:null,consensusVotes:0,confidence:95}));
+ assert.equal(await incomplete.fn.reviewExistingEntry(incomplete.entry,incomplete.job()),true);
+ const {localReview:warning,...unchanged}=incomplete.entry.ocrResult;
+ assert.deepEqual(unchanged,originalIncomplete);assert.equal(warning.status,'incomplete-field');assert.equal(warning.review,true);assert.equal(warning.alternative,null);assert.equal(warning.consensusVotes,0);
+ assert.equal(incomplete.counts().primaryCalls,0);assert.equal(incomplete.counts().pairCalls,0);count++;
  const t=setup();assert.equal(t.fn.enqueueLocalReview(t.entry),true);assert.equal(t.fn.enqueueLocalReview(t.entry),false);
  for(let i=0;i<32&&!t.counts().releaseCalls;i++)await Promise.resolve();
  assert.equal(t.entry.ocrState,'ready');assert.equal(t.entry.ocrResult.localReview.consensusVotes,0);assert.deepEqual(t.counts(),{primaryCalls:0,pairCalls:0,reviewCalls:1,releaseCalls:1});count++;
  const p=setup();p.entry.ocrResult.provider='pdf-text';assert.equal(p.fn.enqueueLocalReview(p.entry),false);assert.equal(p.counts().reviewCalls,0);count++;
  assert.ok(src.includes("if(reviewButton)reviewButton.onclick=()=>{if(enqueueLocalReview(entry))wrap.remove();};"));count++;
+ assert.ok(src.includes("r.localReview.review&&r.localReview.alternative?"));count++;
  console.log('PASS '+count+' review-only queue, cancellation and primary preservation cases');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

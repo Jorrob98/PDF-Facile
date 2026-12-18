@@ -959,7 +959,7 @@ async function reviewExistingEntry(entry,job){
   else if(host()?.indexOf?.(entry)>=0&&entry.ocrState==='working'){entry.ocrState='queued';repaint();}
  }
  if(!current())return false;
- entry.ocrResult={...snapshot,localReview:{status:String(review?.status||'failed'),review:review?.review===true,alternative:review?.review===true?String(review.alternative||''):null,consensusVotes:0,confidence:Math.max(0,Math.min(100,Number(review?.confidence)||0))}};
+ entry.ocrResult={...snapshot,localReview:{status:String(review?.status||'failed'),review:review?.review===true,alternative:review?.review===true&&typeof review.alternative==='string'&&review.alternative.trim()?review.alternative:null,consensusVotes:0,confidence:Math.max(0,Math.min(100,Number(review?.confidence)||0))}};
  repaint();return true;
 }
 function enqueueLocalReview(entry){
@@ -1176,14 +1176,14 @@ function openResult(entry){
   </div>
   <div class="ocr-fields">${fieldChips(s,r.structuredFields)||'<span class="ocr-field-chip">Nessun campo strutturato validato</span>'}</div>
   <textarea class="ocr-text" spellcheck="false"></textarea>
-  ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
+  ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}
   <div class="ocr-actions"><button class="secondary copy">Copia testo</button><button class="secondary retry">Rileggi al massimo</button>${r.provider==='tesseract'?'<button class="secondary review-local">Rileggi + confronto riflessi (sperimentale)</button>':''}<button class="primary close">Chiudi</button></div>
  `);
  const ta=wrap.querySelector('.ocr-text');ta.value=r.text||'';
  const note=wrap.querySelector('.ocr-review-note'),alt=wrap.querySelector('.ocr-alt-text');
  if(note){
-  const messages={'same-reading':'Le letture coincidono. Nessun campo modificato.','conflicting-reading':'Le letture differiscono: confronta la proposta con il documento originale. Il testo principale e i campi restano invariati.','unverified-recovery':'La proposta va verificata sul documento originale; nessun campo è stato promosso.','no-alternative':'Nessuna lettura aggiuntiva utile.','not-applicable':'Filtro non adatto a questa immagine.','unavailable':'Filtro non disponibile.','failed':'Rilettura alternativa non riuscita; risultato principale conservato.','cancelled':'Rilettura annullata.'};
+  const messages={'same-reading':'Le letture coincidono; non costituiscono una verifica indipendente. Nessun campo modificato.','incomplete-field':'Il confronto non ha prodotto un valore completo: controlla il documento originale. Nessun campo compilato automaticamente da questa rilettura.','conflicting-reading':'Le letture differiscono: confronta la proposta con il documento originale. Il testo principale e i campi restano invariati.','unverified-recovery':'La proposta va verificata sul documento originale; nessun campo è stato promosso.','no-alternative':'Nessuna lettura aggiuntiva utile.','not-applicable':'Filtro non adatto a questa immagine.','unavailable':'Filtro non disponibile.','failed':'Rilettura alternativa non riuscita; risultato principale conservato.','cancelled':'Rilettura annullata.'};
   note.textContent=messages[r.localReview.status]||'Proposta non verificata.';
  }
  if(alt)alt.value=String(r.localReview.alternative||'');
