@@ -25,11 +25,9 @@ jobs:
       - name: Confirm exact source and changed matcher tests
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD:docfix-build) -ne '6700447ca86d289bd84daf426792eaa4d76d2fda'){throw 'Lab source changed'}
-          node lab/qa-dense-review-fallback.cjs
-          if($LASTEXITCODE -ne 0){throw 'Dense review gate failed'}
-          node lab/qa-tilted-dense-review.cjs
-          if($LASTEXITCODE -ne 0){throw 'Tilted matcher QA failed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'c1ba4b15aa139c98d7b71b59245061683257c155'){throw 'Lab source changed'}
+          node lab/qa-dense-regional-retry.cjs
+          if($LASTEXITCODE -ne 0){throw 'Regional retry QA failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund

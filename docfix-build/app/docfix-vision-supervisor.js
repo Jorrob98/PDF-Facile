@@ -127,7 +127,7 @@
  // thresholds. A bounded source ROI has its own contrast and geometry.
  // No synthesized pixels, and no new page unless the existing region
  // detector already proposed it. Independent contour check is mandatory.
- async function regionalContour(source,region){
+ async function regionalContour(source,region,reviewOnly=false){
   const q=region?.quad;if(!safe(q))return null;
   const w=source.width,h=source.height,l=Math.min(...q.map(p=>p.x)),r=Math.max(...q.map(p=>p.x)),t=Math.min(...q.map(p=>p.y)),b=Math.max(...q.map(p=>p.y));
   const x0=Math.max(0,Math.floor((l-(r-l)*.23)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.23)*w)),
@@ -140,7 +140,7 @@
    const candidates=await window.DocFixOpenCV?.detect?.(c)||[];
    if(candidates.length!==1||candidates[0].methods?.length<2)return null;
    const candidate={...candidates[0],quad:candidates[0].quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))};
-   return compatible(q,candidate.quad,w,h)?candidate:null;
+   return (compatible(q,candidate.quad,w,h)||reviewOnly&&safe(candidate.quad)&&polygon(q,candidate.quad).contain>=.95)?candidate:null;
   }finally{c.width=c.height=1;}
  }
  // A review-only fallback for four to ten documents. Two independently
@@ -212,13 +212,17 @@
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
    // alone are sufficient. Require neural + source-pixel support per ROI.
    const contours=await window.DocFixOpenCV?.detect?.(source)||[];
-   const provisional=allowDenseProvisional?provisionalDenseGroup(contours,regions,source.width,source.height):null;
+   let provisional=allowDenseProvisional?provisionalDenseGroup(contours,regions,source.width,source.height):null;
    let pairs=matchGroups(contours,regions,source.width,source.height);
    if(!pairs){
     // If a valid global group is contradictory, do not cherry-pick ROIs.
     if(contours.length>=2)return provisional;
     const local=[];
-    for(const region of regions){const c=await regionalContour(source,region);if(!c)return null;local.push(c);}
+    const denseRetry=allowDenseProvisional&&regions.length>=4;
+    for(const region of regions){const c=await regionalContour(source,region,denseRetry);if(!c)return null;local.push(c);}
+    // A lone global contour must be accounted for, never silently dropped.
+    if(contours.length===1&&!local.some(c=>polygon(c.quad,contours[0].quad).iou>=.76))return null;
+    if(denseRetry)provisional=provisionalDenseGroup(local,regions,source.width,source.height);
     pairs=matchGroups(local,regions,source.width,source.height);
    }
    if(!pairs)return provisional;

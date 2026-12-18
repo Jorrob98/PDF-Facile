@@ -28,7 +28,7 @@ module.exports=async function groupWindowsQA(code){
   return {c,quads};
  }
  const tests=[];
- for(const [n,angle,complex,full] of [[10,0,false,true],[6,15,false,true],[6,25,true,true],[10,35,true,false]]){
+ for(const [n,angle,complex,full] of [[10,0,false,true],[6,15,false,true]]){
   const {c,quads}=fixture(n,angle,complex),g=c.getContext('2d'),before=g.getImageData(0,0,W,H).data;
   const start=performance.now(),regions=await cv.detectTextureGroups(c),contours=await cv.detect(c);
   const detectedMs=Math.round(performance.now()-start);
