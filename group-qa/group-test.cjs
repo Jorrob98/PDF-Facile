@@ -18,7 +18,7 @@ module.exports=async function groupWindowsQA(code){
   if(complex){g.strokeStyle='rgba(15,15,15,.10)';g.lineWidth=2;for(let y=0;y<H;y+=19){g.beginPath();g.moveTo(0,y);g.lineTo(W,y+23);g.stroke();}}
   const quads=[];
   for(let i=0;i<n;i++){
-   const cx=450+(i%2)*900,cy=300+Math.floor(i/2)*600,a=(i%2?angle:-angle)*Math.PI/180;
+   const cx=450+(i%2)*900,cy=angle===45?330+Math.floor(i/2)*585:300+Math.floor(i/2)*600,a=(i%2?angle:-angle)*Math.PI/180;
    g.save();g.translate(cx,cy);g.rotate(a);g.fillStyle=complex?(i%2?'#e7e1cf':'#cbdce7'):'#dcdcdc';g.fillRect(-240,-150,480,300);
    g.fillStyle='#282828';g.font='27px Arial';g.fillText('FACSIMILE '+(i+1),-212,-93);g.font='20px Arial';g.fillText('DOCUMENTO DI PROVA',-212,-58);
    for(let j=0;j<7;j++)for(let k=0;k<8;k++){g.fillStyle=(j+k+i)%3?'#747474':'#454545';g.fillRect(-206+k*54,-28+j*20,28,8);}
@@ -28,7 +28,7 @@ module.exports=async function groupWindowsQA(code){
   return {c,quads};
  }
  const tests=[];
- for(const [n,angle,complex,full] of [[10,0,false,true],[6,15,false,true]]){
+ for(const [n,angle,complex,full] of [[6,25,true,true],[10,35,true,true],[10,45,true,true]]){
   const {c,quads}=fixture(n,angle,complex),g=c.getContext('2d'),before=g.getImageData(0,0,W,H).data;
   const start=performance.now(),regions=await cv.detectTextureGroups(c),contours=await cv.detect(c);
   const detectedMs=Math.round(performance.now()-start);

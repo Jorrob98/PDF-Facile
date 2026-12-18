@@ -162,7 +162,7 @@
    const env=bounds(q),ep=polygon(r,env),fill=area(q)/area(env);
    const lengths=q.map((p,i)=>dist(p,q[(i+1)%4],w,h));
    const shape=Math.max((lengths[0]+lengths[2])/(lengths[1]+lengths[3]),(lengths[1]+lengths[3])/(lengths[0]+lengths[2]));
-   return shape>=1.34&&shape<=1.98&&fill>=.48&&fill<.90&&p.contain>=.97&&ep.iou>=.74&&ep.contain>=.95&&area(env)/area(r)>=.74&&area(env)/area(r)<=1.12&&polygon(r,bounds(r)).iou>=.995;
+   return shape>=1.34&&shape<=1.98&&fill>=.44&&fill<.90&&p.contain>=.97&&ep.iou>=.74&&ep.contain>=.95&&area(env)/area(r)>=.74&&area(env)/area(r)<=1.12&&polygon(r,bounds(r)).iou>=.995;
   }
   const used=new Set(),out=[];
   for(const r of regions){
