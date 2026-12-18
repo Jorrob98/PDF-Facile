@@ -153,9 +153,20 @@
   if(Array.from(regions).some(r=>!safe(r?.quad)||!Array.isArray(r.methods)||!r.methods.includes('independent-regions')||!r.methods.includes('consensus')))return null;
   const disjoint=g=>g.every((a,i)=>g.every((b,j)=>i===j||polygon(a.quad,b.quad).contain<=.005));
   if(!disjoint(contours)||!disjoint(regions))return null;
+  function bounds(q){const x=Math.min(...q.map(p=>p.x)),y=Math.min(...q.map(p=>p.y)),r=Math.max(...q.map(p=>p.x)),b=Math.max(...q.map(p=>p.y));return [{x,y},{x:r,y},{x:r,y:b},{x,y:b}];}
+  function regionMatch(r,q){
+   const p=polygon(r,q),ratio=area(q)/area(r);
+   if(p.iou>=.70&&p.contain>=.95&&ratio>=.70&&ratio<=1.20)return true;
+   // An axis-aligned region is only a location hypothesis, not a physical
+   // quadrilateral. Require actual containment and a tight envelope.
+   const env=bounds(q),ep=polygon(r,env),fill=area(q)/area(env);
+   const lengths=q.map((p,i)=>dist(p,q[(i+1)%4],w,h));
+   const shape=Math.max((lengths[0]+lengths[2])/(lengths[1]+lengths[3]),(lengths[1]+lengths[3])/(lengths[0]+lengths[2]));
+   return shape>=1.34&&shape<=1.98&&fill>=.48&&fill<.90&&p.contain>=.97&&ep.iou>=.74&&ep.contain>=.95&&area(env)/area(r)>=.74&&area(env)/area(r)<=1.12&&polygon(r,bounds(r)).iou>=.995;
+  }
   const used=new Set(),out=[];
   for(const r of regions){
-   const matches=contours.map((c,i)=>({c,i})).filter(({c})=>{const p=polygon(r.quad,c.quad),ratio=area(c.quad)/area(r.quad);return p.iou>=.70&&p.contain>=.95&&ratio>=.70&&ratio<=1.20;});
+   const matches=contours.map((c,i)=>({c,i})).filter(({c})=>regionMatch(r.quad,c.quad));
    if(matches.length!==1||used.has(matches[0].i))return null;
    used.add(matches[0].i);
    const c=matches[0].c;
@@ -163,10 +174,36 @@
    // outward margin. Leave geometry and orientation for human review.
    const center=c.quad.reduce((s,p)=>({x:s.x+p.x/4,y:s.y+p.y/4}),{x:0,y:0});
    const q=c.quad.map(p=>({x:center.x+(p.x-center.x)*1.018,y:center.y+(p.y-center.y)*1.018}));
-   if(!safe(q)||polygon(q,r.quad).iou<.70)return null;
+   if(!safe(q)||!regionMatch(r.quad,q))return null;
    out.push({quad:q,method:'dense-texture-contour-review',denseReviewOnly:true,agreement:false,independent:false,matchedSides:0,needsReview:true,physicallyVerified:false,confidence:.65});
   }
   return disjoint(out)?out:null;
+ }
+ // Independent source-pixel diagnostic. Never grants automatic export.
+ function auditDenseReview(source,group){
+  if(!validSize(source?.width,source?.height)||!Array.isArray(group)||group.length<4||group.length>10||Array.from(group).some(c=>!c?.denseReviewOnly||!safe(c.quad)))return null;
+  const w=source.width,h=source.height,inspect=window.DocFixQuadAudit?.inspectRGBA;
+  if(typeof inspect!=='function')return null;
+  const proofs=[];
+  for(const c of group){
+   let scratch=null,proof=null;
+   try{
+    const q=c.quad,l=Math.min(...q.map(p=>p.x)),r=Math.max(...q.map(p=>p.x)),t=Math.min(...q.map(p=>p.y)),b=Math.max(...q.map(p=>p.y));
+    const x0=Math.max(0,Math.floor((l-(r-l)*.18)*w)),x1=Math.min(w,Math.ceil((r+(r-l)*.18)*w)),y0=Math.max(0,Math.floor((t-(b-t)*.18)*h)),y1=Math.min(h,Math.ceil((b+(b-t)*.18)*h));
+    const sw=x1-x0,sh=y1-y0,s=Math.min(1,1000/Math.max(sw,sh));
+    if(Math.min(sw,sh)<100){proofs.push(null);continue;}
+    scratch=document.createElement('canvas');scratch.width=Math.round(sw*s);scratch.height=Math.round(sh*s);
+    const g=scratch.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,x0,y0,sw,sh,0,0,scratch.width,scratch.height);
+    const local=q.map(p=>({x:(p.x*w-x0)/sw,y:(p.y*h-y0)/sh}));
+    const found=inspect(g.getImageData(0,0,scratch.width,scratch.height).data,scratch.width,scratch.height,local,{format:'card'}),p=found?.support;
+    if(found?.verified===true&&p?.sidesOk===4&&Array.isArray(p.coverage)&&p.coverage.length===4&&Array.from(p.coverage).every(x=>Number.isFinite(x)&&x>=.83&&x<=1)&&Number.isFinite(p.strength)&&p.strength>=32&&Number.isFinite(p.areaChange)&&p.areaChange>=.94&&p.areaChange<=1.10&&safe(found.quad)){
+     const mapped=found.quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}));
+     if(compatible(q,mapped,w,h)&&mapped.every(z=>q.every((a,i)=>{const b=q[(i+1)%4];return (b.x-a.x)*(z.y-a.y)-(b.y-a.y)*(z.x-a.x)>=-1e-8;})))proof={sides:4,coverage:p.coverage.slice(),strength:p.strength};
+    }
+   }catch{}finally{if(scratch)scratch.width=scratch.height=1;}
+   proofs.push(proof);
+  }
+  return proofs;
  }
  async function proposeGroup(source,regions,{allowDenseProvisional=false}={}){
   if(!validSize(source?.width,source?.height)||!Array.isArray(regions)||regions.length<2||regions.length>10||Array.from(regions).some(r=>!safe(r?.quad)))return null;
@@ -195,5 +232,5 @@
    return result.sort((a,b)=>Math.abs(a.quad[0].y-b.quad[0].y)>.12?a.quad[0].y-b.quad[0].y:a.quad[0].x-b.quad[0].x);
   }catch{return null;}
  }
- window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,matchGroups,proposeGroup,version:'vision-v3-offline'});
+ window.DocFixVisionSupervisor=Object.freeze({propose,choose,compatible,align,matchGroups,proposeGroup,auditDenseReview,version:'vision-v3-offline'});
 })();
