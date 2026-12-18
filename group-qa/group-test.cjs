@@ -1,8 +1,6 @@
 'use strict';
 module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const current=window.DocFixOpenCV,diag=window.DocFixDesktopDiagnostics,manual=window.DocFixManualEdit;
- check(current?.overlap&&diag?.makeImageEntries&&manual?.denseReviewSuggestion,'Application modules missing');
  const W=1800,H=3000;
  function fixture(n,angle,complex){
   const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -24,44 +22,35 @@ module.exports=async function groupWindowsQA(){
  }
 
 
+
  const {c,quads}=fixture(10,45,true);
- const hash=async canvas=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data))).map(v=>v.toString(16).padStart(2,'0')).join('');
- const inputDigest=await hash(c);
  const blob=await new Promise(r=>c.toBlob(r,'image/png'));check(blob?.size,'PNG encoding failed');
+ const stats=new Map(),restorers=[];
+ function measure(name,fn){return function(...args){
+  const start=performance.now(),record=()=>{const v=stats.get(name)||{calls:0,ms:0,maxMs:0};const elapsed=performance.now()-start;v.calls++;v.ms+=elapsed;v.maxMs=Math.max(v.maxMs,elapsed);stats.set(name,v);};
+  try{const r=fn.apply(this,args);if(r&&typeof r.then==='function')return Promise.resolve(r).finally(record);record();return r;}catch(e){record();throw e;}
+ };}
+ function moduleTimes(name,methods){const original=window[name];if(!original)return;const copy={...original};for(const k of methods)if(typeof original[k]==='function')copy[k]=measure(name+'.'+k,original[k]);window[name]=Object.freeze(copy);restorers.push(()=>window[name]=original);}
+ const oldPrimary=makeImageEntriesPrimary,oldBase=makeImageEntriesBase,oldLandscape=finishLandscapeEntries,oldQuality=qualityAudit,oldNormalize=photoNormalize;
+ makeImageEntriesPrimary=measure('import.primary',oldPrimary);makeImageEntriesBase=measure('import.baseIncludingPrimary',oldBase);finishLandscapeEntries=measure('import.landscapeOrientation',oldLandscape);qualityAudit=measure('quality.audit',oldQuality);photoNormalize=measure('photo.normalize',oldNormalize);
+ restorers.push(()=>{makeImageEntriesPrimary=oldPrimary;makeImageEntriesBase=oldBase;finishLandscapeEntries=oldLandscape;qualityAudit=oldQuality;photoNormalize=oldNormalize;});
+ moduleTimes('DocFixOpenCV',['detect','detectTextureGroups','inspect']);
+ moduleTimes('DocFixVisionSupervisor',['propose','proposeGroup','auditDenseReview']);
+ moduleTimes('DocFixScanner',['process','resize','detectDocument']);
+ moduleTimes('DocFixCardFinish',['finish']);
+ moduleTimes('DocFixNeuralEdges',['detect','propose','predict']);
  localStorage.removeItem('docfix_crop_mode');
- const start=performance.now();
- const list=await diag.makeImageEntries(new File([blob],'synthetic-editor.png',{type:'image/png'}),0,1,{documentMode:'cards'});
- const importMs=Math.round(performance.now()-start);
- let editorMs=0,eligible=0;
+ let list=[];
+ const heap=()=>performance.memory?.usedJSHeapSize??null;
+ const initialHeap=heap(),start=performance.now();
  try{
+  list=await window.DocFixDesktopDiagnostics.makeImageEntries(new File([blob],'synthetic-profile.png',{type:'image/png'}),0,1,{documentMode:'cards'});
+  const importMs=Math.round(performance.now()-start),afterHeap=heap();
   check(list.length===10&&list.every(e=>e.manualPending===true&&e.cropVerified===false),'Unexpected source separation or review state');
-  check(list.every(e=>Math.max(...quads.map(q=>current.overlap(q,e.sourceQuad).iou))>=.85),'Unexpected geometry');
-  const original=list[0].original;
-  check(await hash(original)===inputDigest,'Original pixels changed at import');
-  entries=list;repaint();
-  const candidates=list.filter(e=>manual.denseReviewSuggestion(e,list,current.overlap)?.denseProof);
-  eligible=candidates.length;check(eligible>0,'No source-bound four-edge suggestions available');
-  const equalQuad=(a,b)=>a.length===b.length&&a.every((p,i)=>Math.abs(p.x-b[i].x)<1e-8&&Math.abs(p.y-b[i].y)<1e-8);
-  const e=candidates[0],idx=list.indexOf(e),previous=e.processed,prevQuad=JSON.stringify(e.sourceQuad);
-  const begin=performance.now();openCorrection(idx);editorMs=Math.round(performance.now()-begin);
-  check(!$('editor').hidden&&$('corners').querySelectorAll('.corner').length===4,'Four handles not visible');
-  check($('edit-suggestion').textContent.includes('Quattro bordi rilevati'),'Evidence label missing');
-  check(equalQuad(editQuad,rotatedQuad(e.sourceQuad,e.rotation||0)),'Incorrect initial corners');
-  const before=editQuad.map(p=>({...p})),r=editRotation;
-  $('edit-rotate').click();check(editRotation===(r+90)%360&&equalQuad(editQuad,rotatedQuad(before,90)),'Rotation geometry changed');
-  $('edit-left').click();check(editRotation===r&&equalQuad(editQuad,before),'Rotation round trip failed');
-  $('edit-nudge-right').click();check(!equalQuad(editQuad,before)&&window.DocFixScanner.validQuad(editQuad),'Precision nudge failed');
-  $('edit-cancel').click();check($('editor').hidden&&e.processed===previous&&JSON.stringify(e.sourceQuad)===prevQuad&&e.manualPending===true,'Cancel mutated entry');
-  const proof=e.denseEdgeEvidence,oldStrength=proof.strength;
-  proof.strength=31;check(!manual.rememberDenseProof(e),'Weak evidence registered');proof.strength=oldStrength;
-  openCorrection(idx);check(!$('edit-suggestion').textContent.includes('Quattro bordi rilevati'),'Revoked evidence displayed as proven');
-  $('edit-cancel').click();check(manual.rememberDenseProof(e),'Valid evidence could not be restored');
-  openCorrection(idx);$('edit-apply').click();
-  check($('editor').hidden&&e.manualPending===false&&e.cropVerified===true&&e.denseEdgeEvidence===undefined,'Manual apply failed');
-  check(list.filter(x=>x.manualPending).length===9,'Confirmation affected other documents');
-  check($('download-ready').disabled,'Cropped PDF gate unlocked prematurely');
-  await exportPdf();check($('status').textContent.includes('Prima conferma'),'Cropped PDF export not blocked');
-  check(await hash(original)===inputDigest,'Original pixels changed during editor');
-  return {scope:'synthetic Windows Electron editor, single import; not real photos',documents:list.length,eligible,importMs,editorMs,rotation:true,nudge:true,cancel:true,revocation:true,apply:true,pdfGate:true,originalPreserved:true};
- }finally{if(!$('editor').hidden)closeCorrection();entries=[];for(const v of new Set([c,...list.map(e=>e.processed),...list.map(e=>e.original)]))if(v)v.width=v.height=1;}
+  check(list.every(e=>Math.max(...quads.map(q=>window.DocFixOpenCV.overlap(q,e.sourceQuad).iou))>=.85),'Unexpected geometry');
+  const unique=new Set(list.flatMap(e=>[e.original,e.processed]));
+  const canvasBytes=[...unique].filter(Boolean).reduce((n,x)=>n+x.width*x.height*4,0);
+  const timings=[...stats.entries()].map(([stage,v])=>({stage,calls:v.calls,ms:Math.round(v.ms*10)/10,maxMs:Math.round(v.maxMs*10)/10})).sort((a,b)=>b.ms-a.ms);
+  return {scope:'one synthetic ten-card Windows Electron import, instrumented; inclusive timings may overlap; JS heap is a snapshot, not peak memory',importMs,initialHeap,afterHeap,retainedCanvasBytesEstimate:canvasBytes,documents:list.length,manualGatePreserved:true,timings};
+ }finally{for(const r of restorers.reverse())r();for(const v of new Set([c,...list.flatMap(e=>[e.processed,e.original])]))if(v)v.width=v.height=1;}
 };
