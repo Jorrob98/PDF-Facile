@@ -4,7 +4,7 @@
  */
 (()=>{'use strict';
 function inspectRGBA(data,w,h){
- if(!data||data.length<w*h*4||w<60||h<40)return null;
+ if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<60||h<40||!Number.isSafeInteger(w*h*4)||!data||data.length<w*h*4)return null;
  let blue=0,total=0,darkRows=[],peak=0;
  for(let y=3;y<h-3;y++){
   let dark=0,pixels=0;
@@ -37,11 +37,12 @@ function inspect(canvas){
  }catch(error){return null;}finally{if(sample)sample.width=sample.height=1;}
 }
 function plan(entries,provided){
- if(!Array.isArray(entries)||entries.length!==4)return null;
+ if(!Array.isArray(entries)||entries.length!==4||Array.from(entries).some(e=>!e||!Number.isSafeInteger(e.sourceIndex)||e.sourceIndex<0)||new Set(entries).size!==4)return null;
+ const validStats=s=>s&&Number.isFinite(s.blue)&&s.blue>=0&&s.blue<=1&&Number.isFinite(s.darkBand)&&s.darkBand>=0&&s.darkBand<=1;
  const sources=[...new Set(entries.map(e=>e.sourceIndex))];
  if(sources.length!==2||sources.some(id=>entries.filter(e=>e.sourceIndex===id).length!==2))return null;
  const items=entries.map((e,i)=>({e,i,stats:provided?.[i]||inspect(e.processed)}));
- if(items.some(x=>!x.stats))return null;
+ if(items.some(x=>!validStats(x.stats)))return null;
  const stripes=items.filter(x=>x.stats.darkBand>.77);
  if(stripes.length!==1)return null;
  const tsBack=stripes[0],backSource=tsBack.e.sourceIndex;

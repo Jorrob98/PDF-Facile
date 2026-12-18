@@ -36,6 +36,22 @@ async function readSmall(url,headers={},request=https.get){
   return Buffer.concat(chunks,total);
  }finally{clearTimeout(timer);if(res&&!res.complete)res.destroy();}
 }
+// Verify actual bytes on disk, not only the data passed through the network transform.
+// This complements existing channel checks; it does not authenticate a publisher.
+function sameFile(a,b){return a.isFile()&&b.isFile()&&a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;}
+async function verifyPersisted(file,size,expected,signal){
+ const named=await fsp.lstat(file);if(!named.isFile()||named.size!==size)throw Error('File aggiornamento su disco non valido');
+ const handle=await fsp.open(file,'r+');
+ try{
+  const before=await handle.stat();if(!sameFile(named,before))throw Error('File aggiornamento sostituito');
+  await handle.sync();signal.throwIfAborted();
+  const sha=crypto.createHash('sha256'),buf=Buffer.allocUnsafe(Math.min(size,65536));let offset=0;
+  while(offset<size){signal.throwIfAborted();const {bytesRead}=await handle.read(buf,0,Math.min(buf.length,size-offset),offset);if(bytesRead===0)throw Error('File aggiornamento su disco incompleto');sha.update(buf.subarray(0,bytesRead));offset+=bytesRead;}
+  const after=await handle.stat(),current=await fsp.lstat(file);
+  if(!sameFile(before,after)||!sameFile(after,current)||sha.digest('hex')!==expected)throw Error('Verifica SHA-256 su disco fallita');
+  signal.throwIfAborted();return after;
+ }finally{await handle.close();}
+}
 async function streamVerified({url,destination,size,expected,onProgress=()=>{},request=https.get}){
  if(!Number.isSafeInteger(size)||size<1||size>LIMIT||!(/^[a-f0-9]{64}$/i.test(expected||'')))throw Error('Metadati pacchetto aggiornamento non validi');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),240000);
@@ -53,10 +69,12 @@ async function streamVerified({url,destination,size,expected,onProgress=()=>{},r
   await pipeline(res,verify,fs.createWriteStream(temp,{flags:'wx',mode:0o600}),{signal:controller.signal});
   if(!res.complete||total!==size)throw Error('Download aggiornamento incompleto');
   actual=sha.digest('hex');if(actual!==expected.toLowerCase())throw Error('Verifica SHA-256 aggiornamento fallita');
-  const handle=await fsp.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
+  const persisted=await verifyPersisted(temp,size,actual,controller.signal);
+  if(!sameFile(persisted,await fsp.lstat(temp)))throw Error('File aggiornamento sostituito prima della consegna');
+  controller.signal.throwIfAborted();
   // Atomic replace; the old verified file remains available on any failure.
   await fsp.rename(temp,destination);
   return {size:total,sha256:actual};
  }finally{clearTimeout(timer);if(res&&!res.complete)res.destroy();await fsp.rm(temp,{force:true}).catch(()=>{});}
 }
-module.exports={readSmall,streamVerified,LIMIT};
+module.exports={readSmall,streamVerified,LIMIT,verifyPersisted};

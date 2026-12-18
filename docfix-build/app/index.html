@@ -1572,11 +1572,19 @@ function qualityAudit(c,sourceQuad=null){
  return withResizedCanvas(c,520,sample=>{
  const w=sample.width,h=sample.height,ctx=sample.getContext('2d',{willReadFrequently:true}),d=ctx.getImageData(0,0,w,h).data;
  let sum=0,sum2=0,n=0,lapSum=0,lap2=0,lapN=0,edge=0;
- const gray=new Float32Array(w*h);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=(y*w+x)*4,g=.299*d[k]+.587*d[k+1]+.114*d[k+2];gray[y*w+x]=g;sum+=g;sum2+=g*g;n++}
- for(let y=1;y<h-1;y+=2)for(let x=1;x<w-1;x+=2){
-  const i=y*w+x,g=gray[i],lap=gray[i-1]+gray[i+1]+gray[i-w]+gray[i+w]-4*g,grad=Math.abs(gray[i+1]-gray[i-1])+Math.abs(gray[i+w]-gray[i-w]);
-  lapSum+=lap;lap2+=lap*lap;lapN++;if(grad>58)edge++;
+ // The audit needs only three consecutive luminance rows. Retain the
+ // original Float32 rounding and order of all metric accumulations.
+ const rows=[new Float32Array(w),new Float32Array(w),new Float32Array(w)];
+ for(let y=0;y<h;y++){
+  const row=rows[y%3];
+  for(let x=0;x<w;x++){const k=(y*w+x)*4,g=.299*d[k]+.587*d[k+1]+.114*d[k+2];row[x]=g;sum+=g;sum2+=g*g;n++;}
+  if(y>=2&&y%2===0){
+   const middle=rows[(y-1)%3],upper=rows[(y-2)%3];
+   for(let x=1;x<w-1;x+=2){
+    const g=middle[x],lap=middle[x-1]+middle[x+1]+upper[x]+row[x]-4*g,grad=Math.abs(middle[x+1]-middle[x-1])+Math.abs(row[x]-upper[x]);
+    lapSum+=lap;lap2+=lap*lap;lapN++;if(grad>58)edge++;
+   }
+  }
  }
  const mean=sum/Math.max(1,n),stdev=Math.sqrt(Math.max(0,sum2/Math.max(1,n)-mean*mean));
  const lapMean=lapSum/Math.max(1,lapN),lapVar=Math.max(0,lap2/Math.max(1,lapN)-lapMean*lapMean),edgeDensity=edge/Math.max(1,lapN);

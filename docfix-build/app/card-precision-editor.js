@@ -57,13 +57,13 @@
   const b=a.slice().sort((x,y)=>x-y);
   return b[Math.floor(b.length/2)]||0;
  }
- function px(d,w,h,x,y){
-  const ix=clamp(Math.round(x),1,w-2),iy=clamp(Math.round(y),1,h-2),k=(iy*w+ix)*4;
-  return [d[k],d[k+1],d[k+2]];
+ // Compute offsets once and compare directly in the immutable RGBA buffer.
+ function pixelIndex(w,h,x,y){
+  const ix=clamp(Math.round(x),1,w-2),iy=clamp(Math.round(y),1,h-2);
+  return (iy*w+ix)*4;
  }
- function delta(a,b){
-  return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
- }
+ function deltaAt(d,a,b){return Math.hypot(d[a]-d[b],d[a+1]-d[b+1],d[a+2]-d[b+2]);}
+ function deltaRef(d,a,b){return Math.hypot(d[a]-b[0],d[a+1]-b[1],d[a+2]-b[2]);}
  function intersection(a,b){
   const cross=(p,q)=>p.x*q.y-p.y*q.x;
   const ap={x:a.end.x-a.start.x,y:a.end.y-a.start.y};
@@ -100,8 +100,8 @@
     const t=.14+.72*j/(samples-1);
     return {x:a.x+vx*t,y:a.y+vy*t,t};
    });
-   const bg=base.map(p=>px(d,w,h,p.x-nx*radius*2.5,p.y-ny*radius*2.5));
-   const bgRef=[0,1,2].map(c=>median(bg.map(v=>v[c])));
+   const bg=base.map(p=>pixelIndex(w,h,p.x-nx*radius*2.5,p.y-ny*radius*2.5));
+   const bgRef=[0,1,2].map(c=>median(bg.map(v=>d[v+c])));
    let best=null;
    for(let offset=-radius;offset<=radius;offset+=1.25){
     for(const tilt of angleTrials){
@@ -109,16 +109,16 @@
      for(const p of base){
       const shift=offset+(p.t-.5)*L*tilt;
       const x=p.x+shift*nx,y=p.y+shift*ny;
-      const inside=px(d,w,h,x+nx*3.6,y+ny*3.6);
-      const outside=px(d,w,h,x-nx*3.6,y-ny*3.6);
-      strengths.push(delta(inside,outside));
+      const inside=pixelIndex(w,h,x+nx*3.6,y+ny*3.6);
+      const outside=pixelIndex(w,h,x-nx*3.6,y-ny*3.6);
+      strengths.push(deltaAt(d,inside,outside));
       // Wide ±3.6px contrast finds the correct side but has a broad
       // plateau. The ±1px transition pins the TRUE plastic boundary,
       // instead of stopping 4–6 pixels before it.
-      microStrengths.push(delta(
-       px(d,w,h,x+nx*1.05,y+ny*1.05),
-       px(d,w,h,x-nx*1.05,y-ny*1.05)));
-      exterior.push(delta(outside,bgRef));
+      microStrengths.push(deltaAt(d,
+       pixelIndex(w,h,x+nx*1.05,y+ny*1.05),
+       pixelIndex(w,h,x-nx*1.05,y-ny*1.05)));
+      exterior.push(deltaRef(d,outside,bgRef));
      }
      const contrast=median(strengths);
      const support=strengths.filter(v=>v>=18).length/samples;

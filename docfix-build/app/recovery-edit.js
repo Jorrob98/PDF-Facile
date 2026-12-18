@@ -29,19 +29,27 @@
   const d=validate(edit);if(!d||!eligible(item,entries))return false;
   const e=entries[0];if(e.original.width!==d.width||e.original.height!==d.height)return false;
   const previous=e.processed,original=e.original,quad=d.mode==='crop'?d.quad:fullQuad();
+  // Stage a valid replacement before releasing the current preview.
+  const validCanvas=c=>c&&Number.isSafeInteger(c.width)&&Number.isSafeInteger(c.height)&&c.width>1&&c.height>1;
   let source,result,applied=false;
   try{
    source=helpers.rotate(original,d.rotation);
+   if(!validCanvas(source)||source===previous&&source!==original||d.rotation!==0&&source===original)return false;
+   const swap=d.rotation===90||d.rotation===270;
+   if(source.width!==(swap?original.height:original.width)||source.height!==(swap?original.width:original.height))return false;
    if(d.mode==='crop'){
     const rotated=helpers.rotatedQuad(quad,d.rotation);if(!helpers.validQuad(rotated))return false;
     result=helpers.crop(source,rotated);
    }else result=source;
-   if(!result?.width||!result?.height)return false;
+   if(!validCanvas(result)||d.mode==='crop'&&(result===source||result===original||result===previous))return false;
    const q=helpers.quality(result,d.mode==='crop'?quad:null);
+   if(!q||typeof q.review!=='boolean'||!Array.isArray(q.issues)||!validCanvas(result))return false;
    Object.assign(e,{processed:result,sourceQuad:quad,rotation:d.rotation,vectorCrop:null,cropped:false,cropVerified:false,geometryReview:true,orientationReview:false,manualPending:true,visualProvisional:true,review:true,qualityReview:!!q.review,qualityIssues:q.issues||[],qualityMetrics:q.metrics,how:'Correzione manuale recuperata · conferma il perimetro prima del PDF'});
    applied=true;
    if(previous&&previous!==original&&previous!==result)previous.width=previous.height=1;
    return true;
+  }catch{
+   return false;
   }finally{
    for(const c of new Set([source,result]))if(c&&c!==original&&c!==previous&&(!applied||c!==result))c.width=c.height=1;
   }

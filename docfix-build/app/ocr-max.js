@@ -360,11 +360,31 @@ function businessFields(text,includeAmbiguous=false){
 }
 // Reconcile explicit role labels across distinct local OCR passes. Never infer
 // a role from document order or promote a spelling that the passes disagree on.
+// An explicit role heading may be separated from its value by OCR line wrapping.
+// Only the immediately adjacent line is evidence, and only cross-pass consensus
+// can promote this candidate. Do not infer roles from positions or page order.
+function wrappedBusinessFields(text){
+ const lines=String(text||'').split(/\r?\n/),out=[];
+ const rules=[
+  ['Venditore',/^(?:VENDITORE|CEDENTE)\s*:\s*$/i],
+  ['Acquirente',/^(?:ACQUIRENTE|CESSIONARIO)\s*:\s*$/i],
+  ['Denominazione / ragione sociale',/^(?:DENOMINAZIONE(?:\s+SOCIALE)?|RAGIONE\s+SOCIALE)\s*:\s*$/i],
+  ['Denominazione commerciale',/^DENOMINAZIONE\s+COMMERCIALE\s*:\s*$/i]
+ ];
+ const field=/^(?:VENDITORE|CEDENTE|ACQUIRENTE|CESSIONARIO|DENOMINAZIONE|RAGIONE\s+SOCIALE|CODICE\s+FISCALE|FISCAL\s+CODE|PARTITA\s+IVA|SEDE\s+LEGALE|COGNOME|NOME|INDIRIZZO|RESIDENZA|DATA|LUOGO|NUMERO\s+DOCUMENTO|TARGA|TELAIO|FIRMA|DOCUMENTO|PAGINA)\b/i;
+ for(let i=0;i+1<lines.length;i++){
+  if(/[\f\r]/.test(lines[i])||/[\f\r]/.test(lines[i+1]))continue;
+  const heading=lines[i].trim(),value=lines[i+1].trim().replace(/\s+/g,' ');
+  if(value.length<2||value.length>120||field.test(value)||!/^[\p{L}\p{N} .,&'’()\/-]+$/u.test(value)||(value.match(/\p{L}/gu)||[]).length<2)continue;
+  for(const [name,re] of rules)if(re.test(heading))out.push({name,value,confidence:.68,source:'ocr-label-explicit'});
+ }
+ return out;
+}
 function reconcileBusinessFields(fields,results,errors){
  const key=v=>String(v||'').trim().replace(/\s+/g,' ').toUpperCase();
  const byRole=new Map();
  for(const r of results||[]){
-  for(const f of businessFields(r?.text,true)){
+  for(const f of [...businessFields(r?.text,true),...wrappedBusinessFields(r?.text)]){
    if(!byRole.has(f.name))byRole.set(f.name,new Map());
    const values=byRole.get(f.name),k=key(f.value);
    if(!values.has(k))values.set(k,{field:f,votes:new Set()});

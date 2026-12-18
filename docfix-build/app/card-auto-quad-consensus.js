@@ -27,11 +27,20 @@
   // the SAME physical plastic border. Stable text lines cannot masquerade
   // as an outer card edge across all four sides and all three searches.
   const scales=[.988,1,1.012],candidates=[];
+  // All three synchronous fits inspect the same immutable source snapshot.
+  // snapRGBA is the same kernel used by snap(), without repeated canvas copies.
+  let pixels=null;
+  const shared=typeof precision.snapRGBA==='function';
+  if(shared){
+   try{pixels=original.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;}
+   catch(e){return null;}
+   if(!pixels||pixels.length!==w*h*4)return null;
+  }
   for(const f of scales){
    const input=scale(rough,f);
    if(!scanner.validQuad(input))continue;
    let result=null;
-   try{result=precision.snap(original,input);}catch(e){console.warn('DocFix consensus candidate',e);}
+   try{result=shared?precision.snapRGBA(pixels,w,h,input):precision.snap(original,input);}catch(e){console.warn('DocFix consensus candidate',e);}
    if(!result||result.matchedSides!==4||!scanner.validQuad(result.quad))continue;
    const next=shape(result.quad,w,h),area=polygonArea(result.quad);
    if(next.ratio<1.43||next.ratio>1.85||area/roughArea<.90||area/roughArea>1.13)continue;
@@ -42,18 +51,15 @@
   }
   if(candidates.length<2)return null;
   const threshold=clamp(baseline.short*.011,4,13);
-  let best=null;
-  for(let i=0;i<candidates.length;i++){
-   const matches=[];
-   for(let j=0;j<candidates.length;j++){
-    const d=Math.max(...candidates[i].map((p,k)=>Math.hypot(
-     (p.x-candidates[j][k].x)*w,(p.y-candidates[j][k].y)*h)));
-    if(d<=threshold)matches.push(j);
-   }
-   if(!best||matches.length>best.matches.length)best={i,matches};
+  // Agreement must be mutual. A-B and B-C alone do not prove A-C.
+  const pairs=[];
+  for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++){
+   const d=Math.max(...candidates[i].map((p,k)=>Math.hypot(
+    (p.x-candidates[j][k].x)*w,(p.y-candidates[j][k].y)*h)));
+   if(d<=threshold)pairs.push([i,j]);
   }
-  if(best.matches.length<2)return null;
-  const agreed=best.matches.map(i=>candidates[i]);
+  if(pairs.length===0||pairs.length===2)return null;
+  const agreed=pairs.length===3?candidates:pairs[0].map(i=>candidates[i]);
   const quad=Array.from({length:4},(_,j)=>{
    const x=agreed.map(q=>q[j].x).sort((a,b)=>a-b),y=agreed.map(q=>q[j].y).sort((a,b)=>a-b);
    return {x:x[Math.floor(x.length/2)],y:y[Math.floor(y.length/2)]};
@@ -65,7 +71,7 @@
   const area=polygonArea(quad),relativeArea=area/roughArea;
   if(relativeArea<.90||relativeArea>1.13)return null;
   return {quad,method:'four-edge-source-pixel-consensus',matchedSides:4,
-   agreement:best.matches.length,confidence:.74,physicallyVerified:false,
+   agreement:agreed.length,confidence:.74,physicallyVerified:false,
    needsReview:true,relativeArea,cornerDeviationPx:threshold};
  }
  window.DocFixAutoQuadConsensus=Object.freeze({refine,shape,scale,version:'1.9.51-candidate'});
