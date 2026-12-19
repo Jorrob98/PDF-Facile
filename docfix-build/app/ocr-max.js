@@ -77,7 +77,9 @@ function scheduleWorkerRelease(){
 }
 function makeCanvas(source,w,h,filter='none'){
  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));
- const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,0,0,c.width,c.height);g.filter='none';return c;
+ try{
+  const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,0,0,c.width,c.height);g.filter='none';return c;
+ }catch(error){c.width=c.height=1;throw error;}
 }
 function upscale(source){
  const minSide=Math.min(source.width,source.height),maxSide=Math.max(source.width,source.height);
@@ -830,8 +832,10 @@ async function localMultiPass(source,current=()=>true,full=false){
  const needsRescue=()=>{const r=best();return !r||r.score<.79||r.confidence<80;};
  try{
   if(!current())return {best:{text:'',confidence:0,score:0,name:'none'},results};
-  natural=upscale(source);
   const w=await worker(),T=await loadTesseract(),P=T.PSM||{};
+  // No large raster while the worker is starting, or if the job was cancelled.
+  if(!current())return {best:{text:'',confidence:0,score:0,name:'none'},results};
+  natural=upscale(source);
   async function pass(name,make,psm){
    if(!current())return;
    let c=null;
@@ -850,7 +854,8 @@ async function localMultiPass(source,current=()=>true,full=false){
   const agree=results.length===2&&results.every(r=>Number.isFinite(r.confidence)&&r.confidence>=94&&r.confidence<=100&&r.score>=.86)&&normalized(results[0]).length>=160&&normalized(results[0])===normalized(results[1]);
   if(full||!agree)await pass('bw',()=>{
    let c=null;try{c=window.DocFixScanner?.process?.(natural,{crop:false,rotation:0,filter:'bw',strength:78},3000)||null}catch{}
-   return c||makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.8)');
+   // A borrowed input is not an independent preprocessing pass.
+   return c&&c!==natural&&c!==source?c:makeCanvas(natural,natural.width,natural.height,'grayscale(1) contrast(1.8)');
   },P.SINGLE_BLOCK??'6');
   if(current()&&needsRescue()){
    await pass('illumination-rescue',()=>illuminationRescue(natural),P.SPARSE_TEXT??'11');
