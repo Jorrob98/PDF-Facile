@@ -1,4 +1,4 @@
-name: DocFix Windows four-profile real OCR and structured field QA (no publication)
+name: DocFix Windows supervisor and incomplete OCR diagnostics (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,20 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '3a496fb4ada8feb41d724a5198ca4dd3ddaeaf80'
+          ref: '181f21b0f093422d18ff5ef488cdf073fc3facba'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed OCR field regressions
+      - name: Verify pinned laboratory source and changed geometric regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '3a496fb4ada8feb41d724a5198ca4dd3ddaeaf80'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'b90d671c17e95c8d095fb1350e6806c2e4b0df53'){throw 'DocFix tree changed'}
-          node qa-ocr-fields-178.cjs
-          if($LASTEXITCODE -ne 0){throw 'OCR field regression failed'}
+          if((git rev-parse HEAD) -ne '181f21b0f093422d18ff5ef488cdf073fc3facba'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'ec636d5d5e143ec530db2e1438e3b25f6d6fd8cf'){throw 'DocFix tree changed'}
+          node qa-supervisor-173.cjs
+          if($LASTEXITCODE -ne 0){throw 'Vision supervisor regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund

@@ -14,22 +14,24 @@ module.exports=async function groupWindowsQA(){
  ];
  const report=[],started=performance.now();
  await withLandscapeReader(async read=>{
-  for(const f of fixtures){
+  for(const f of fixtures.filter(f=>['patente','libretto'].includes(f.kind))){
    const c=document.createElement('canvas');c.width=1500;c.height=100+f.lines.length*72;
    const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#111';g.font='46px monospace';f.lines.forEach((s,i)=>g.fillText(s,32,65+i*72));
    const contrast=document.createElement('canvas');contrast.width=c.width;contrast.height=c.height;const q=contrast.getContext('2d',{alpha:false});q.filter='grayscale(1) contrast(1.45)';q.drawImage(c,0,0);
    try{
     const rows=[{name:'natural',...await read(c,'6')},{name:'contrast',...await read(contrast,'11')}],errors=[],found={};
+    const bw=window.DocFixScanner?.process?.(c,{crop:false,rotation:0,filter:'bw',strength:78},3000);check(bw&&bw!==c,'BW diagnostic unavailable');
+    try{rows.push({name:'bw',...await read(bw,'6')});}finally{bw.width=bw.height=1;}
     if(f.kind==='CF'){const values=rows.map(r=>api.fiscalCandidates(r.text));if(values.every(v=>v.length===1&&v[0]===values[0][0]))found.CF=values[0][0];}
     else if(f.kind==='CIE'){const values=rows.map(r=>api.validatedTD1(r.text));if(values.every(v=>v&&JSON.stringify(v)===JSON.stringify(values[0])))found.MRZ=values[0].number;}
     else for(const z of api.codedFieldConsensus(rows,f.hint,errors))found[z.name]=z.value;
     const matched=Object.keys(f.expected).filter(k=>found[k]===f.expected[k]).length;
     const wrong=Object.keys(found).filter(k=>found[k]!==f.expected[k]).length;
-    report.push({kind:f.kind,expected:Object.keys(f.expected).length,matched,wrong,confidence:rows.map(r=>r.confidence),errors,missing:Object.keys(f.expected).filter(k=>found[k]!==f.expected[k])});
+    report.push({kind:f.kind,expected:Object.keys(f.expected).length,matched,wrong,confidence:rows.map(r=>r.confidence),syntheticReadings:rows.map(r=>({name:r.name,text:r.text})),errors,missing:Object.keys(f.expected).filter(k=>found[k]!==f.expected[k])});
    }finally{contrast.width=contrast.height=c.width=c.height=1;}
   }
  });
- check(report.length===4,'Missing fixture');
+ check(report.length===2,'Missing fixture');
  check(report.every(r=>r.wrong===0),'False structured value on synthetic fixture');
- return {scope:'real bundled Italian/English Tesseract; 4 synthetic text facsimiles, not real photographs; two passes; actual production parsing functions extracted unchanged; hints fixed by fixture',report,matched:report.reduce((n,r)=>n+r.matched,0),expected:report.reduce((n,r)=>n+r.expected,0),elapsedMs:Math.round(performance.now()-started)};
+ return {scope:'real bundled Italian/English Tesseract; 2 previously incomplete synthetic facsimiles, not real photographs; three passes and synthetic raw readings; actual production parsing functions extracted unchanged; hints fixed by fixture',report,matched:report.reduce((n,r)=>n+r.matched,0),expected:report.reduce((n,r)=>n+r.expected,0),elapsedMs:Math.round(performance.now()-started)};
 };
