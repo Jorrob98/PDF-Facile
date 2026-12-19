@@ -469,9 +469,14 @@ function localScore(r){
 function codedIdentifierZones(tsv,w,h){
  if(typeof tsv!=='string'||tsv.length>1048576||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>10000||h>10000)return [];
  const rows=tsv.split(/\r?\n/),header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
- if(rows[0]!==header||rows.length>10000)return [];
+ if(rows.length>10000)return [];
+ // CLI output includes a heading; GetTSVText may start with a page row.
+ const first=rows[0]?.replace(/^\uFEFF/,'');
+ const from=first===header?1:0;
+ if(from===0&&!/^(?:1\t[1-9]\d*\t0\t0\t0\t0\t|5\t[1-9]\d*\t)/.test(first||''))return [];
+ if(from===0)rows[0]=first;
  const groups=new Map(),words=[];
- for(const row of rows.slice(1)){
+ for(const row of rows.slice(from)){
   if(!row)continue;const a=row.split('\t');if(a[0]!=='5')continue;
   if(a.length!==12||words.length>=4096||a.slice(1,10).some(v=>!/^\d+$/.test(v)))return [];
   const [page,block,par,line,word,x,y,bw,bh]=a.slice(1,10).map(Number),conf=Number(a[10]),text=a[11].trim();

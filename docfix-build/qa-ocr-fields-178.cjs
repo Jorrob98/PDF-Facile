@@ -87,3 +87,11 @@ async function zoneLifecycle(){
  console.log('PASS 4 coded zone OCR review lifecycle cases and scratch cleanup');
 }
 zoneLifecycle().catch(e=>{console.error(e);process.exitCode=1;});
+
+assert.deepEqual(zoneApi.codedIdentifierZones(make().split('\n').slice(1).join('\n'),500,200),z);
+assert.deepEqual(zoneApi.codedIdentifierZones('\uFEFF'+make(),500,200),z);
+const pageRow=[1,1,0,0,0,0,0,0,500,200,-1,''].join('\t');
+assert.deepEqual(zoneApi.codedIdentifierZones(pageRow+'\n'+make().split('\n').slice(1).join('\n'),500,200),z);
+assert.deepEqual(zoneApi.codedIdentifierZones('INVALID\n'+make().split('\n').slice(1).join('\n'),500,200),[]);
+assert.deepEqual(zoneApi.codedIdentifierZones('5\t1\tBROKEN\n'+make().split('\n').slice(1).join('\n'),500,200),[]);
+console.log('PASS 5 TSV header compatibility and malformed-input cases');
