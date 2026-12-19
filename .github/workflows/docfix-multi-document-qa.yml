@@ -1,4 +1,4 @@
-name: DocFix Windows native TSV identifier rereading (no publication)
+name: DocFix Windows de-duplicated installer and identifier alphabet trial (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,20 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'bd7da049721c158f0f30714af0e16ddac51f26ba'
+          ref: 'e957620ac34a0d7a036fc31dd0cb7d2924b13e0c'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed OCR zone regressions
+      - name: Verify pinned laboratory source and vendor packaging regression
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'bd7da049721c158f0f30714af0e16ddac51f26ba'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'f6298c4b261344a83cdd02da63dd76bc929d1c90'){throw 'DocFix tree changed'}
-          node qa-ocr-fields-178.cjs
-          if($LASTEXITCODE -ne 0){throw 'OCR zone regression failed'}
+          if((git rev-parse HEAD) -ne 'e957620ac34a0d7a036fc31dd0cb7d2924b13e0c'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '5bf9cc7b3fa695bf2dccdd352ae42bf02cc86c0a'){throw 'DocFix tree changed'}
+          node qa-neural-borders-v2.cjs
+          if($LASTEXITCODE -ne 0){throw 'Vendor packaging regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -46,7 +46,23 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run native TSV identifier review with diagnostic output
+      - name: Build and verify de-duplicated ASAR without publication
+        run: |
+          $ErrorActionPreference='Stop'
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.98';p.build.win.artifactName='DocFix_Setup_1.9.98.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
+          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
+          npm run dist
+          if($LASTEXITCODE -ne 0){throw 'Build failed'}
+          $installer='dist/DocFix_Setup_1.9.98.exe'
+          $asar='dist/win-unpacked/resources/app.asar'
+          if(!(Test-Path $installer) -or !(Test-Path $asar)){throw 'Installer or ASAR missing'}
+          node -e "const a=require(require.resolve('@electron/asar',{paths:[require.resolve('app-builder-lib')]})),fs=require('fs'),p='dist/win-unpacked/resources/app.asar',list=a.listPackage(p).map(s=>s.split(String.fromCharCode(92)).join('/').replace(/^\/+/,''));if(list.some(s=>s==='node_modules'||s.startsWith('node_modules/')))throw Error('Production dependencies still packed');for(const f of ['app/vendor/docfix-ml/ort.min.js','app/vendor/docfix-ml/ort-wasm-simd-threaded.wasm','app/vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx','app/vendor/opencv/opencv.js','app/vendor/tessdata/ita.traineddata.gz','app/vendor/tessdata/eng.traineddata.gz','app/vendor/third-party-notices/inventory.json']){if(!list.includes(f)||!a.extractFile(p,f).equals(fs.readFileSync(f)))throw Error('Missing or changed vendor '+f)};console.log('DEDUP_ASAR_PASS entries='+list.length)"
+          if($LASTEXITCODE -ne 0){throw 'ASAR inspection failed'}
+          $size=(Get-Item $installer).Length
+          $sig=(Get-AuthenticodeSignature $installer).Status
+          Write-Host "DEDUP_INSTALLER_RESULT bytes=$size asarBytes=$((Get-Item $asar).Length) signature=$sig sha256=$((Get-FileHash $installer -Algorithm SHA256).Hash)"
+          if($size -ge 178274176){throw 'Installer did not shrink versus last experimental build'}
+      - name: Test targeted identifier alphabet using unchanged review gate
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
@@ -62,3 +78,18 @@ jobs:
           $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
           Write-Host $raw
           if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual OCR benchmark failed'}
+      - name: Run native self-test from unmodified packaged executable
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $PWD.Path 'dist/win-unpacked/DocFix.exe'
+          if(!(Test-Path $exe)){throw 'Packaged executable missing'}
+          $out=Join-Path $env:RUNNER_TEMP 'packed.stdout'
+          $err=Join-Path $env:RUNNER_TEMP 'packed.stderr'
+          $profile=Join-Path $env:RUNNER_TEMP 'packed-profile'
+          $p=Start-Process -FilePath $exe -ArgumentList @('--self-test',('"'+'--user-data-dir='+$profile+'"')) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          if(!$p.WaitForExit(480000)){Stop-Process -Id $p.Id -Force;throw 'Packaged self-test timed out'}
+          $p.Refresh()
+          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
+          if(Test-Path $profile){$logs=Get-ChildItem $profile -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue;foreach($l in $logs){$raw+=[Environment]::NewLine+(Get-Content $l.FullName -Raw -ErrorAction SilentlyContinue)}}
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Packaged self-test failed'}
