@@ -464,13 +464,85 @@ function localScore(r){
  const chars=String(r.text||'').length,alnum=(String(r.text||'').match(/[A-Za-z0-9]/g)||[]).length/Math.max(1,chars);
  return conf*.68+Math.min(1,tokens.length/35)*.12+Math.min(1,validated/3)*.15+alnum*.05;
 }
+// Find a single explicit coded identifier on a two-word TSV line. Keep only
+// bounded normalized coordinates; no OCR text/TSV archive, no inferred position.
+function codedIdentifierZones(tsv,w,h){
+ if(typeof tsv!=='string'||tsv.length>1048576||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>10000||h>10000)return [];
+ const rows=tsv.split(/\r?\n/),header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
+ if(rows[0]!==header||rows.length>10000)return [];
+ const groups=new Map(),words=[];
+ for(const row of rows.slice(1)){
+  if(!row)continue;const a=row.split('\t');if(a[0]!=='5')continue;
+  if(a.length!==12||words.length>=4096||a.slice(1,10).some(v=>!/^\d+$/.test(v)))return [];
+  const [page,block,par,line,word,x,y,bw,bh]=a.slice(1,10).map(Number),conf=Number(a[10]),text=a[11].trim();
+  if(![page,block,par,line,word,x,y,bw,bh].every(Number.isSafeInteger)||Math.min(page,block,par,line,word,bw,bh)<1||x+bw>w||y+bh>h||!Number.isFinite(conf)||conf<0||conf>100||!text||text.length>120)return [];
+  const id=[page,block,par,line].join('/'),z={page,word,x,y,r:x+bw,b:y+bh,conf,text};
+  if(!groups.has(id))groups.set(id,[]);groups.get(id).push(z);words.push(z);
+ }
+ const out=[];
+ for(const g of groups.values()){
+  if(g.length!==2)continue;
+  const [a,b]=g;
+  const kind=/^(?:\(A\)|A[.:])$/i.test(a.text)?'plate':/^5[.):]$/.test(a.text)?'licence':null;
+  if(!kind||a.conf<80||a.word!==1||b.word!==2||!/^[A-Z0-9]{6,16}$/i.test(b.text)||b.x<a.r||b.x-a.r>4*(a.b-a.y))continue;
+  const height=b.b-b.y;
+  if(Math.abs((a.y+a.b)-(b.y+b.b))>height||height<6||b.r-b.x<height||b.r-b.x>20*height)continue;
+  const pad=Math.max(2,Math.round(height*.18)),x0=b.x-pad,y0=b.y-pad,x1=b.r+pad,y1=b.b+pad;
+  if(x0<0||y0<0||x1>w||y1>h||words.some(z=>z!==b&&z.page===b.page&&z.x<x1&&z.r>x0&&z.y<y1&&z.b>y0))continue;
+  out.push({kind,rect:[x0/w,y0/h,x1/w,y1/h]});
+ }
+ // Multiple labels on one page make the location ambiguous.
+ return out.filter(z=>out.filter(x=>x.kind===z.kind).length===1);
+}
+function codedZoneTarget(results,hint,fields){
+ const kind=hint?.type==='licence'&&hint.side==='fronte'?'licence':['registration','du'].includes(hint?.type)?'plate':null;
+ if(!kind)return null;
+ const name=kind==='plate'?'Targa (A)':'Numero patente (5)';
+ if((fields||[]).some(f=>f.name===name))return null;
+ const anchors=[];
+ for(const r of results||[]){
+  if(!r?.name||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
+  const matches=(r.codedZones||[]).filter(z=>z?.kind===kind&&Array.isArray(z.rect)&&z.rect.length===4&&z.rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&z.rect[2]>z.rect[0]&&z.rect[3]>z.rect[1]);
+  if(matches.length===1)anchors.push({name:r.name,rect:matches[0].rect});
+ }
+ if(new Set(anchors.map(a=>a.name)).size<2)return null;
+ const a=anchors[0].rect;
+ const iou=(a,b)=>{const area=r=>(r[2]-r[0])*(r[3]-r[1]),i=Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));return i/(area(a)+area(b)-i);};
+ if(anchors.some(b=>iou(a,b.rect)<.70))return null;
+ return {kind,name,rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
+}
+// The two independent zone reads are strictly review-only, including when
+// the full-page identifier was contradictory. Never modify structured fields.
+async function reviewCodedIdentifier(source,target,current,read=null){
+ if(!target||!current()||!source?.width||!source?.height)return null;
+ const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
+ if(sw<12||sh<6||sx<0||sy<0||sx+sw>source.width||sy+sh>source.height||sw/sh>22)return null;
+ const scale=Math.min(4,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale)),values=[];
+ try{
+  const engine=read?null:await worker();
+  for(const [filter,psm] of [['none','7'],['grayscale(1) contrast(1.7)','8']]){
+   if(!current())return null;
+   const c=document.createElement('canvas');c.width=w+40;c.height=h+40;
+   try{
+    const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,sx,sy,sw,sh,20,20,w,h);g.filter='none';
+    const r=read?await read(c,psm):await recognizeOne(engine,c,psm);
+    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<80||r.confidence>100)return null;
+    const value=String(r.text||'').trim().toUpperCase();
+    if(target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
+    values.push(value);
+   }finally{c.width=c.height=1;}
+  }
+  return current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true}:null;
+ }catch(error){if(!read&&String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
+}
 async function recognizeOne(w,canvas,psm,withGeometry=false){
  return boundedOcr(async()=>{
   await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});
   const r=await (withGeometry?w.recognize(canvas,{}, {text:true,tsv:true}):w.recognize(canvas));
   const text=String(r?.data?.text||'').trim(),confidence=Number(r?.data?.confidence)||0;
   const geometryRoles=withGeometry?geometricBusinessFields(text,r?.data?.tsv,canvas.width,canvas.height):[];
-  return {text,confidence,...(geometryRoles.length?{geometryRoles}:{})};
+  const codedZones=withGeometry?codedIdentifierZones(r?.data?.tsv,canvas.width,canvas.height):[];
+  return {text,confidence,...(geometryRoles.length?{geometryRoles}:{}),...(codedZones.length?{codedZones}:{})};
  },20000);
 }
 // OCR-only rescue for uneven exposure; no change to the original or PDF.
@@ -973,6 +1045,11 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
   result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
   result.structuredFields=mergeDisplayFields(result.structuredFields,codedFieldConsensus(local.results,result.documentHint,errors));
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
+  const codedTarget=codedZoneTarget(local.results,result.documentHint,result.structuredFields);
+  if(codedTarget&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview){
+   result.codedReview=await reviewCodedIdentifier(entry.processed,codedTarget,current);
+   if(!current())return;
+  }
   if(reviewLocal){
    result.localReview=await readLocalReview(entry.processed,result.text,current);
    if(!current())return;
@@ -1219,6 +1296,7 @@ function openResult(entry){
    ${providers.map(x=>'<span class="ocr-chip">'+escapeHtml(x)+'</span>').join('')}
   </div>
   <div class="ocr-fields">${fieldChips(s,r.structuredFields)||'<span class="ocr-field-chip">Nessun campo strutturato validato</span>'}</div>
+  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
   <textarea class="ocr-text" spellcheck="false"></textarea>
   ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}

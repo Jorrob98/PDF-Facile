@@ -54,3 +54,36 @@ assert.deepEqual(get(pair('NOTE (A) ZZ123ZZ\n(A.1) ZZ123ZZ\n(E) ZZZ0000000000000
 assert.equal(get(pair('4a. 29-02-2024','4A: 29/02/2024'),lic)[0][1],'29/02/2024');
 assert.ok(src.includes('codedFieldConsensus(local.results,result.documentHint,errors)'));
 console.log('PASS 17 harmonised-field scenarios: strict document profile, two-pass agreement, date validity and conflict veto');
+
+const zoneCode=clip('function codedIdentifierZones(','async function recognizeOne(');
+const zoneApi=new Function(zoneCode+';return {codedIdentifierZones,codedZoneTarget};')();
+const header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
+const row=(word,x,y,w,h,conf,text,line=1)=>[5,1,1,1,line,word,x,y,w,h,conf,text].join('\t');
+const make=(label='(A)',value='2212377')=>[header,row(1,20,40,30,20,94,label),row(2,65,40,100,20,65,value)].join('\n');
+const z=zoneApi.codedIdentifierZones(make(),500,200);
+assert.equal(z.length,1);assert.equal(z[0].kind,'plate');
+assert.equal(zoneApi.codedIdentifierZones(make('5.','ZZ0000000'),500,200)[0].kind,'licence');
+for(const t of [make('A.1','2212377'),make('(A)','XX'),make().replace('\t94\t','\t79\t'),make()+ '\n'+row(3,170,40,20,20,90,'X'),make()+ '\n'+row(1,20,80,30,20,94,'(A)',2)+'\n'+row(2,65,80,100,20,65,'2212377',2),make()+ '\n'+row(1,64,61,30,10,90,'X',2),make().replace('65\t40','495\t40')])assert.deepEqual(zoneApi.codedIdentifierZones(t,500,200),[]);
+const passes=[{name:'natural',confidence:91,codedZones:z},{name:'contrast',confidence:90,codedZones:z}];
+assert.ok(zoneApi.codedZoneTarget(passes,du,[]));
+assert.equal(zoneApi.codedZoneTarget(passes,lic,[]),null);
+assert.equal(zoneApi.codedZoneTarget(passes,du,[{name:'Targa (A)'}]),null);
+assert.equal(zoneApi.codedZoneTarget(passes.slice(0,1),du,[]),null);
+assert.equal(zoneApi.codedZoneTarget([passes[0],{...passes[1],name:'natural'}],du,[]),null);
+assert.equal(zoneApi.codedZoneTarget([passes[0],{...passes[1],codedZones:[{kind:'plate',rect:[.5,.5,.7,.7]}]}],du,[]),null);
+assert.ok(src.includes('result.codedReview=await reviewCodedIdentifier'));
+assert.ok(!src.includes('mergeDisplayFields(result.structuredFields,result.codedReview'));
+console.log('PASS 17 coded identifier zone checks: explicit label, geometry agreement, bounds, duplicate and conflict rejection; review only');
+async function zoneLifecycle(){
+ const target=zoneApi.codedZoneTarget(passes,du,[]),source={width:500,height:200},made=[];
+ const document={createElement:()=>{const c={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){}})};made.push(c);return c;}};
+ const fn=new Function('document',zoneCode+';return reviewCodedIdentifier;')(document);
+ for(const [a,b,ok] of [['ZZ123ZZ','ZZ123ZZ',true],['ZZ123ZZ','ZZ123ZY',false],['2212377','2212377',false],['ZZ123ZZ','',false]]){
+  let count=0;const r=await fn(source,target,()=>true,async()=>({text:[a,b][count++],confidence:95}));
+  assert.equal(!!r,ok);if(r)assert.equal(r.reviewOnly,true);
+ }
+ assert.ok(made.every(c=>c.width===1&&c.height===1));
+ assert.equal(source.width,500);assert.equal(source.height,200);
+ console.log('PASS 4 coded zone OCR review lifecycle cases and scratch cleanup');
+}
+zoneLifecycle().catch(e=>{console.error(e);process.exitCode=1;});
