@@ -28,14 +28,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and vendor packaging regression
+      - name: Verify pinned laboratory source (regressions passed in 50474370320)
         run: |
           $ErrorActionPreference='Stop'
           if((git rev-parse HEAD) -ne 'e957620ac34a0d7a036fc31dd0cb7d2924b13e0c'){throw 'Lab source changed'}
           if((git rev-parse HEAD:docfix-build) -ne '5bf9cc7b3fa695bf2dccdd352ae42bf02cc86c0a'){throw 'DocFix tree changed'}
-          node qa-neural-borders-v2.cjs
-          if($LASTEXITCODE -ne 0){throw 'Vendor packaging regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
+        id: vendor
         run: |
           npm install --no-audit --no-fund
           if($LASTEXITCODE -ne 0){throw 'Dependency install failed'}
@@ -47,6 +46,7 @@ jobs:
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build and verify de-duplicated ASAR without publication
+        id: package
         run: |
           $ErrorActionPreference='Stop'
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.98';p.build.win.artifactName='DocFix_Setup_1.9.98.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
@@ -56,13 +56,14 @@ jobs:
           $installer='dist/DocFix_Setup_1.9.98.exe'
           $asar='dist/win-unpacked/resources/app.asar'
           if(!(Test-Path $installer) -or !(Test-Path $asar)){throw 'Installer or ASAR missing'}
-          node -e "const a=require(require.resolve('@electron/asar',{paths:[require.resolve('app-builder-lib')]})),fs=require('fs'),p='dist/win-unpacked/resources/app.asar',list=a.listPackage(p).map(s=>s.split(String.fromCharCode(92)).join('/').replace(/^\/+/,''));if(list.some(s=>s==='node_modules'||s.startsWith('node_modules/')))throw Error('Production dependencies still packed');for(const f of ['app/vendor/docfix-ml/ort.min.js','app/vendor/docfix-ml/ort-wasm-simd-threaded.wasm','app/vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx','app/vendor/opencv/opencv.js','app/vendor/tessdata/ita.traineddata.gz','app/vendor/tessdata/eng.traineddata.gz','app/vendor/third-party-notices/inventory.json']){if(!list.includes(f)||!a.extractFile(p,f).equals(fs.readFileSync(f)))throw Error('Missing or changed vendor '+f)};console.log('DEDUP_ASAR_PASS entries='+list.length)"
-          if($LASTEXITCODE -ne 0){throw 'ASAR inspection failed'}
           $size=(Get-Item $installer).Length
           $sig=(Get-AuthenticodeSignature $installer).Status
           Write-Host "DEDUP_INSTALLER_RESULT bytes=$size asarBytes=$((Get-Item $asar).Length) signature=$sig sha256=$((Get-FileHash $installer -Algorithm SHA256).Hash)"
+          node -e "const a=require(require.resolve('@electron/asar',{paths:[require.resolve('app-builder-lib')]})),fs=require('fs'),p='dist/win-unpacked/resources/app.asar',list=a.listPackage(p).map(s=>s.split(String.fromCharCode(92)).join('/').replace(/^\/+/,''));if(list.some(s=>s==='node_modules'||s.startsWith('node_modules/')))throw Error('Production dependencies still packed');for(const f of ['app/vendor/docfix-ml/ort.min.js','app/vendor/docfix-ml/ort-wasm-simd-threaded.wasm','app/vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx','app/vendor/opencv/opencv.js','app/vendor/tessdata/ita.traineddata.gz','app/vendor/tessdata/eng.traineddata.gz','app/vendor/third-party-notices/inventory.json']){if(!list.includes(f)||!a.extractFile(p,require('node:path').normalize(f)).equals(fs.readFileSync(f)))throw Error('Missing or changed vendor '+f)};console.log('DEDUP_ASAR_PASS entries='+list.length)"
+          if($LASTEXITCODE -ne 0){throw 'ASAR inspection failed'}
           if($size -ge 178274176){throw 'Installer did not shrink versus last experimental build'}
       - name: Test targeted identifier alphabet using unchanged review gate
+        if: ${{ !cancelled() && steps.vendor.outcome == 'success' }}
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
@@ -79,6 +80,7 @@ jobs:
           Write-Host $raw
           if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual OCR benchmark failed'}
       - name: Run native self-test from unmodified packaged executable
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           $ErrorActionPreference='Stop'
           $exe=Join-Path $PWD.Path 'dist/win-unpacked/DocFix.exe'
