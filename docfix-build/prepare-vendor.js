@@ -16,7 +16,31 @@ if(!eng)throw new Error('eng.traineddata.gz non trovato');
 copy(eng,path.join(v,'tessdata','eng.traineddata.gz'));
 const ita=find(path.join(nm,'@tesseract.js-data','ita'),'ita.traineddata.gz');
 if(!ita)throw new Error('ita.traineddata.gz non trovato');
-copy(ita,path.join(v,'tessdata','ita.traineddata.gz'));
+// Remove only the obsolete external word-list request in this pinned
+// Italian archive. Windows 50480577767 confirmed OCR parity and no warning.
+// The original npm asset is never overwritten; all other model bytes remain
+// identical, and a changed upstream archive must be reviewed before building.
+function prepareItalianModel(original){
+ const zlib=require('node:zlib'),crypto=require('node:crypto'),sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+ const originalSha=sha(original);
+ if(originalSha!=='21c1bfde62571d76b923e270bb2cde583ccc18fa8bfd83454c021b28d8b5cb5a')throw Error('Modello OCR italiano cambiato: verifica necessaria');
+ const b=zlib.gunzipSync(original),n=b.readInt32LE(0);
+ if(n!==24||b.length<4+8*n)throw Error('Unexpected Italian traineddata header');
+ const off=Array.from({length:n},(_,i)=>Number(b.readBigInt64LE(4+i*8)));
+ if(off.some(x=>x!==-1&&(!Number.isSafeInteger(x)||x<4+8*n||x>=b.length)))throw Error('Invalid traineddata component offset');
+ const start=off[0],end=off.filter(x=>x>start).sort((a,b)=>a-b)[0]??b.length;
+ const config=Buffer.from('user_words_suffix special-words\n');
+ if(start<4+8*n||!b.subarray(start,end).equals(config))throw Error('Unexpected Italian embedded config');
+ const changed=Buffer.from(b);changed.fill(10,start,end);
+ if(!b.subarray(0,start).equals(changed.subarray(0,start))||!b.subarray(end).equals(changed.subarray(end)))throw Error('Unrelated model component changed');
+ const bytes=zlib.gzipSync(changed,{level:9});
+ if(!zlib.gunzipSync(bytes).equals(changed))throw Error('Invalid compressed archive');
+ return {bytes,originalSha,modifiedSha:sha(bytes),configBytes:end-start,otherBytesIdentical:b.length-(end-start)};
+}
+const italianModel=prepareItalianModel(fs.readFileSync(ita));
+const itaDestination=path.join(v,'tessdata','ita.traineddata.gz');
+mkdir(path.dirname(itaDestination));fs.writeFileSync(itaDestination,italianModel.bytes);
+console.log('DOCFIX_ITA_CONFIG_ONLY',JSON.stringify({originalSha:italianModel.originalSha,modifiedSha:italianModel.modifiedSha,configBytes:italianModel.configBytes,otherBytesIdentical:italianModel.otherBytesIdentical}));
 
 /* Local DocAligner model and local ONNX Runtime: ZERO CDN fetch at runtime. */
 const ort=path.join(nm,'onnxruntime-web','dist'),ml=path.join(v,'docfix-ml');
@@ -80,6 +104,10 @@ for(const pkg of runtimePackages){
  inventory.push({package:pkg,version:meta.version,declaredLicense:meta.license||meta.licenses||null,notices,
   status:notices.length?'upstream-notices-copied':'notice-text-not-found-in-package'});
 }
+inventory.push({component:'Italian OCR traineddata',originalSha256:italianModel.originalSha,sha256:italianModel.modifiedSha,
+ configBytes:italianModel.configBytes,otherBytesIdentical:italianModel.otherBytesIdentical,
+ modification:'Only obsolete optional user_words_suffix config replaced with blank lines; all trained model components unchanged',
+ validatedBy:'Windows 50480577767',status:'configuration-only-modification'});
 const model=path.join(ml,'lcnet100_h_e_bifpn_256_fp32.onnx');
 const modelLicense=path.join(ml,'DocAligner-LICENSE.txt');
 inventory.push({component:'DocAligner model',sha256:crypto.createHash('sha256').update(fs.readFileSync(model)).digest('hex'),

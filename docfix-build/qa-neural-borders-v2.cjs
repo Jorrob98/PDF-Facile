@@ -98,3 +98,14 @@ testResources().catch(e=>{console.error(e);process.exitCode=1;});
  }
  assert.ok(pkg.build.files.includes('app/**/*'));
  console.log('PASS vendor packaging manifest: three local engines remain pinned build dependencies');
+
+ // Exact source guard and production vendor integration. Real binary parity
+ // is checked in Windows on the installed, pinned Italian package.
+ const ia=vendor.indexOf('function prepareItalianModel('),ib=vendor.indexOf('const italianModel=',ia);
+ assert.ok(ia>=0&&ib>ia);
+ const patch=new Function('require','Buffer',vendor.slice(ia,ib)+';return prepareItalianModel;')(require,Buffer);
+ assert.throws(()=>patch(Buffer.from('not the pinned model')),/Modello OCR italiano cambiato/);
+ assert.ok(vendor.includes('fs.writeFileSync(itaDestination,italianModel.bytes)'));
+ assert.ok(vendor.includes('originalSha256:italianModel.originalSha'));
+ assert.ok(!vendor.includes("copy(ita,path.join(v,'tessdata','ita.traineddata.gz'))"));
+ console.log('PASS pinned Italian model guard and provenance inventory');
