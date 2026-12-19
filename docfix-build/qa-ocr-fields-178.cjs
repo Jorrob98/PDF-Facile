@@ -108,3 +108,22 @@ assert.ok(src.includes("tessedit_char_whitelist:alphabet"));
 assert.ok(src.includes("withGeometry=false,alphabet=''"));
 assert.ok(src.includes('BASSA CONFIDENZA'));
 console.log('PASS whitelist reset and explicit low-confidence review presentation guards');
+
+ // Checksum-valid but impossible dates, across all 128 omocodia permutations.
+ for(const date of ['99B29','99B69','90D31','90D71','90A00','90A40','90A32','90A72']){
+  for(let mask=0;mask<128;mask++){
+   const c=('TSTXXX'+date+'Z999').split('');
+   positions.forEach((p,i)=>{if(mask&(1<<i))c[p]=map[Number(c[p])];});
+   const code=fiscal15(c.join(''));assert.equal(f.cfValid(code),false);
+   assert.deepEqual(f.fiscalCandidates('CODICE FISCALE: '+code),[]);
+  }
+ }
+ for(const date of ['00B29','00B69','96B29','96B69','90D30','90D70','90A01','90A41','90A31','90A71']){
+  const code=fiscal15('TSTXXX'+date+'Z999');assert.equal(f.cfValid(code),true);
+ }
+ for(const date of ['990229','010229','900431','900200','901332']){
+  assert.equal(f.validatedTD1(mrz('XX1234567',date)),null);
+  assert.equal(f.validatedTD1(mrz('XX1234567','900101',date)),null);
+ }
+ for(const date of ['000229','960229','900430','900131'])assert.ok(f.validatedTD1(mrz('XX1234567',date)));
+ console.log('PASS calendar checks: 1024 checksum-valid impossible CF omocodia variants, 10 valid CF dates and 14 TD1 dates');
