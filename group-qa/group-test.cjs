@@ -4,11 +4,12 @@ module.exports=async function groupWindowsQA(mode){
  const api=window.__DocFixOCRQA;
  const fixtures=[
  {kind:'patente',hint:{type:'licence',side:'fronte'},lines:['FACSIMILE - PATENTE DI GUIDA','1. ESEMPIO','2. PROVA','4a. 29.02.2024','4b. 28.02.2034','5. ZZ0000000'],expected:{'Cognome (1)':'ESEMPIO','Nome (2)':'PROVA','Rilascio patente (4a)':'29/02/2024','Scadenza patente (4b)':'28/02/2034','Numero patente (5)':'ZZ0000000'}},
+ {kind:'italiano',lines:['FACSIMILE - CERTIFICATO','Comune di Esempio','Validità e conformità','Identità, qualità, perché','Via della Libertà 10']},
  {kind:'libretto',hint:{type:'registration'},lines:['FACSIMILE - CARTA DI CIRCOLAZIONE','(A) ZZ123ZZ','(B) 01/03/2020','(E) ZZZ00000000000001'],expected:{'Targa (A)':'ZZ123ZZ','Prima immatricolazione (B)':'01/03/2020','Telaio (E)':'ZZZ00000000000001'}},
 
  ];
  if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
- const url=p=>new URL(p,document.baseURI).href,legacy=mode!=='lstm',options={legacyCore:legacy,legacyLang:legacy,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true};
+ const url=p=>new URL(p,document.baseURI).href,legacy=mode!=='lstm',options={legacyCore:legacy,legacyLang:legacy,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true,cacheMethod:'none'};
  const begin=performance.now(),w=await window.Tesseract.createWorker(['ita','eng'],1,options);
  const initMs=Math.round(performance.now()-begin),report=[];
  const read=async(c,psm,alphabet='')=>{
@@ -30,19 +31,11 @@ module.exports=async function groupWindowsQA(mode){
     const errors=[],fields=f.hint?api.codedFieldConsensus(rows,f.hint,errors):[],target=f.hint?api.codedZoneTarget(rows,f.hint,fields):null,zoneReadings=[];
     const proposal=await api.reviewCodedIdentifier(c,target,()=>true,async(c,psm,alphabet)=>{const r=await read(c,psm,alphabet);zoneReadings.push({psm,text:r.text,confidence:r.confidence,ms:r.ms});readsMs+=r.ms;return r;});
     const matched=fields.filter(x=>f.expected?.[x.name]===x.value).length,wrong=fields.filter(x=>f.expected?.[x.name]!==x.value).length;
-    check(wrong===0,'Wrong structured field');check(!!target,'Target missing');check(!!proposal&&proposal.reviewOnly&&f.expected[proposal.name]===proposal.value,'Expected review-only proposal missing or incorrect');check(!proposal||proposal.reviewOnly===true,'Review escaped gate');check(!proposal||f.expected[proposal.name]===proposal.value,'Incorrect synthetic review proposal');
+    check(wrong===0,'Wrong structured field');if(f.hint){check(!!target,'Target missing');check(!!proposal&&proposal.reviewOnly&&f.expected[proposal.name]===proposal.value,'Expected review-only proposal missing or incorrect');}check(!proposal||proposal.reviewOnly===true,'Review escaped gate');check(!proposal||f.expected[proposal.name]===proposal.value,'Incorrect synthetic review proposal');
     const alternatives=[];
     report.push({kind:f.kind,matched,expected:f.expected?Object.keys(f.expected).length:null,wrong,errors,readings:rows.map(r=>({name:r.name,confidence:r.confidence,text:r.text,ms:r.ms})),target:!!target,proposal,zoneReadings,alternatives});
    }finally{if(bw)bw.width=bw.height=1;contrast.width=contrast.height=c.width=c.height=1;}
   }
-  const o=window.DocFixOCRMax,entry={ocrResult:{provider:'tesseract',text:'FACSIMILE',confidence:.80,signals:{plates:['ZZ123ZZ'],cfs:[],vins:[],dates:[],mrz:[]},structuredFields:[{name:'Targa (A)',value:'ZZ999ZZ',source:'ocr-coded-consensus',confidence:.68}],codedReview:{name:'Numero patente (5)',value:'ZZ0000000',reviewOnly:true,lowConfidence:true,confidence:52}}};
-  o.openResult(entry);const modal=document.querySelector('.ocr-modal'),section=modal?.querySelector('.ocr-field-section'),raw=modal?.querySelector('.ocr-raw-section'),review=modal?.querySelector('.ocr-local-review');
-  check(section?.textContent.includes('ZZ999ZZ')&&!section.textContent.includes('ZZ123ZZ'),'Structured separation failed');
-  check(raw?.textContent.includes('ZZ123ZZ')&&raw.textContent.includes('NON verificate')&&!raw.open,'Raw details failed');
-  check(review?.textContent.includes('BASSA CONFIDENZA')&&review.textContent.includes('NON verificata'),'Review warning missing');
-  raw.open=true;const styles={warning:getComputedStyle(review).color,rawDisplay:getComputedStyle(raw).display,rawOpen:raw.open,chipWrap:getComputedStyle(raw.querySelector('.ocr-field-chip')).overflowWrap};
-  check(styles.rawOpen&&styles.chipWrap==='anywhere','UI wrapping failed');
-  modal.querySelector('.close').click();check(!document.querySelector('.ocr-modal'),'Modal cleanup failed');
-  return {mode,scope:'two synthetic identifiers; actual production review function and live review UI; not real photographs',initMs,readsMs,report,ui:styles};
+  return {mode,scope:'three synthetic document profiles; isolated Italian model configuration-only comparison',initMs,readsMs,report};
  }finally{await w.terminate();}
 };
