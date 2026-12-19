@@ -1,4 +1,4 @@
-name: DocFix Windows de-duplicated installer and identifier alphabet trial (no publication)
+name: DocFix Windows native package version and OCR review gates (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,22 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'e957620ac34a0d7a036fc31dd0cb7d2924b13e0c'
+          ref: '6481abb1ca5882766ca3a51331dccf295f6d649d'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source (regressions passed in 50474370320)
+      - name: Verify pinned laboratory source and new OCR regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'e957620ac34a0d7a036fc31dd0cb7d2924b13e0c'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '5bf9cc7b3fa695bf2dccdd352ae42bf02cc86c0a'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '6481abb1ca5882766ca3a51331dccf295f6d649d'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '7f8016fbe83e3e62fbeb34894495c4e3fffd4f09'){throw 'DocFix tree changed'}
+          node qa-geometric-business-consensus.cjs
+          if($LASTEXITCODE -ne 0){throw 'Native role geometry regression failed'}
+          node qa-ocr-fields-178.cjs
+          if($LASTEXITCODE -ne 0){throw 'OCR review regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         id: vendor
         run: |
@@ -49,11 +53,9 @@ jobs:
         id: package
         run: |
           $ErrorActionPreference='Stop'
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.98';p.build.win.artifactName='DocFix_Setup_1.9.98.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
-          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
           npm run dist
           if($LASTEXITCODE -ne 0){throw 'Build failed'}
-          $installer='dist/DocFix_Setup_1.9.98.exe'
+          $installer='dist/DocFix_Setup_1.9.34.exe'
           $asar='dist/win-unpacked/resources/app.asar'
           if(!(Test-Path $installer) -or !(Test-Path $asar)){throw 'Installer or ASAR missing'}
           $size=(Get-Item $installer).Length
@@ -61,7 +63,7 @@ jobs:
           Write-Host "DEDUP_INSTALLER_RESULT bytes=$size asarBytes=$((Get-Item $asar).Length) signature=$sig sha256=$((Get-FileHash $installer -Algorithm SHA256).Hash)"
           node -e "const a=require(require.resolve('@electron/asar',{paths:[require.resolve('app-builder-lib')]})),fs=require('fs'),p='dist/win-unpacked/resources/app.asar',list=a.listPackage(p).map(s=>s.split(String.fromCharCode(92)).join('/').replace(/^\/+/,''));if(list.some(s=>s==='node_modules'||s.startsWith('node_modules/')))throw Error('Production dependencies still packed');for(const f of ['app/vendor/docfix-ml/ort.min.js','app/vendor/docfix-ml/ort-wasm-simd-threaded.wasm','app/vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx','app/vendor/opencv/opencv.js','app/vendor/tessdata/ita.traineddata.gz','app/vendor/tessdata/eng.traineddata.gz','app/vendor/third-party-notices/inventory.json']){if(!list.includes(f)||!a.extractFile(p,require('node:path').normalize(f)).equals(fs.readFileSync(f)))throw Error('Missing or changed vendor '+f)};console.log('DEDUP_ASAR_PASS entries='+list.length)"
           if($LASTEXITCODE -ne 0){throw 'ASAR inspection failed'}
-          if($size -ge 178274176){throw 'Installer did not shrink versus last experimental build'}
+          if($size -ge 178274176){throw 'Installer lost the validated size saving'}
       - name: Test targeted identifier alphabet using unchanged review gate
         if: ${{ !cancelled() && steps.vendor.outcome == 'success' }}
         run: |
