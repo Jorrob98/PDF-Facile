@@ -89,3 +89,12 @@ async function testResources(){
  console.log('PASS 6 ONNX tensor ownership cases, including alias and failures');
 }
 testResources().catch(e=>{console.error(e);process.exitCode=1;});
+
+ // The three copied vendor packages are build inputs, not runtime imports.
+ const pkg=JSON.parse(fs.readFileSync(path.join(__dirname,'package.json'),'utf8'));
+ for(const [name,version] of [['onnxruntime-web','1.20.1'],['quadscan','1.0.0'],['@techstark/opencv-js','4.12.0-release.1']]){
+  assert.equal(pkg.devDependencies[name],version);
+  assert.ok(!pkg.dependencies?.[name]);
+ }
+ assert.ok(pkg.build.files.includes('app/**/*'));
+ console.log('PASS vendor packaging manifest: three local engines remain pinned build dependencies');
