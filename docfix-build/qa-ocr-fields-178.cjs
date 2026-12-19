@@ -82,6 +82,14 @@ async function zoneLifecycle(){
   let count=0;const r=await fn(source,target,()=>true,async()=>({text:[a,b][count++],confidence:95}));
   assert.equal(!!r,ok);if(r)assert.equal(r.reviewOnly,true);
  }
+ for(const [confidence,ok,low] of [[53,true,true],[79,true,true],[80,true,false],[49,false,false],[NaN,false,false]]){
+  const calls=[];
+  const r=await fn(source,target,()=>true,async(c,psm,alphabet)=>{calls.push({psm,alphabet});return {text:'ZZ123ZZ',confidence};});
+  assert.equal(!!r,ok);
+  if(r){assert.equal(r.reviewOnly,true);assert.equal(r.lowConfidence,low);assert.equal(r.confidence,confidence);assert.equal(calls.length,2);}
+  assert.ok(calls.every(c=>c.psm==='7'&&c.alphabet==='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'));
+ }
+ console.log('PASS 5 low-confidence review checks; structured-field threshold unchanged');
  assert.ok(made.every(c=>c.width===1&&c.height===1));
  assert.equal(source.width,500);assert.equal(source.height,200);
  console.log('PASS 4 coded zone OCR review lifecycle cases and scratch cleanup');
@@ -95,3 +103,8 @@ assert.deepEqual(zoneApi.codedIdentifierZones(pageRow+'\n'+make().split('\n').sl
 assert.deepEqual(zoneApi.codedIdentifierZones('INVALID\n'+make().split('\n').slice(1).join('\n'),500,200),[]);
 assert.deepEqual(zoneApi.codedIdentifierZones('5\t1\tBROKEN\n'+make().split('\n').slice(1).join('\n'),500,200),[]);
 console.log('PASS 5 TSV header compatibility and malformed-input cases');
+
+assert.ok(src.includes("tessedit_char_whitelist:alphabet"));
+assert.ok(src.includes("withGeometry=false,alphabet=''"));
+assert.ok(src.includes('BASSA CONFIDENZA'));
+console.log('PASS whitelist reset and explicit low-confidence review presentation guards');

@@ -527,27 +527,28 @@ async function reviewCodedIdentifier(source,target,current,read=null){
  if(!target||!current()||!source?.width||!source?.height)return null;
  const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
  if(sw<12||sh<6||sx<0||sy<0||sx+sw>source.width||sy+sh>source.height||sw/sh>22)return null;
- const scale=Math.min(4,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale)),values=[];
+ const scale=Math.min(4,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale)),values=[],confidences=[];
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
  try{
   const engine=read?null:await worker();
-  for(const [filter,psm] of [['none','7'],['grayscale(1) contrast(1.7)','8']]){
+  for(const [filter,psm] of [['none','7'],['grayscale(1) contrast(1.7)','7']]){
    if(!current())return null;
    const c=document.createElement('canvas');c.width=w+40;c.height=h+40;
    try{
     const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,sx,sy,sw,sh,20,20,w,h);g.filter='none';
-    const r=read?await read(c,psm):await recognizeOne(engine,c,psm);
-    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<80||r.confidence>100)return null;
+    const r=read?await read(c,psm,alphabet):await recognizeOne(engine,c,psm,false,alphabet);
+    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<50||r.confidence>100)return null;
     const value=String(r.text||'').trim().toUpperCase();
     if(target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
-    values.push(value);
+    values.push(value);confidences.push(r.confidence);
    }finally{c.width=c.height=1;}
   }
-  return current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true}:null;
+  return current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true,lowConfidence:Math.min(...confidences)<80,confidence:Math.min(...confidences)}:null;
  }catch(error){if(!read&&String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
 }
-async function recognizeOne(w,canvas,psm,withGeometry=false){
+async function recognizeOne(w,canvas,psm,withGeometry=false,alphabet=''){
  return boundedOcr(async()=>{
-  await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});
+  await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',user_defined_dpi:'300',tessedit_char_whitelist:alphabet});
   const r=await (withGeometry?w.recognize(canvas,{}, {text:true,tsv:true}):w.recognize(canvas));
   const text=String(r?.data?.text||'').trim(),confidence=Number(r?.data?.confidence)||0;
   const geometryRoles=withGeometry?geometricBusinessFields(text,r?.data?.tsv,canvas.width,canvas.height):[];
@@ -1306,7 +1307,7 @@ function openResult(entry){
    ${providers.map(x=>'<span class="ocr-chip">'+escapeHtml(x)+'</span>').join('')}
   </div>
   <div class="ocr-fields">${fieldChips(s,r.structuredFields)||'<span class="ocr-field-chip">Nessun campo strutturato validato</span>'}</div>
-  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
+  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
   <textarea class="ocr-text" spellcheck="false"></textarea>
   ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}
