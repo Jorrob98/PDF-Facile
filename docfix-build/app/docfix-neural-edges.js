@@ -125,25 +125,38 @@
   }).finally(()=>{loader=null;});
   return loader;
  }
+ // Consume the heatmap before releasing the tensors, including on failure.
+ async function withHeatmap(engine,data,use){
+  let input=null,output=null;
+  try{
+   input=new window.ort.Tensor('float32',data,[1,3,INPUT,INPUT]);
+   output=await engine.run({[engine.inputNames[0]]:input});
+   return use(output?.[engine.outputNames[0]]?.data);
+  }finally{
+   const tensors=new Set([input,...Object.values(output||{})]);
+   for(const t of tensors)try{t?.dispose?.();}catch{}
+  }
+ }
  async function infer(source,roi){
   const engine=await getSession();if(!engine)return null;
   const temp=document.createElement('canvas');temp.width=INPUT;temp.height=INPUT;
-  const g=temp.getContext('2d',{alpha:false,willReadFrequently:true});
-  if(!g)return null;
-  g.drawImage(source,roi.x,roi.y,roi.w,roi.h,0,0,INPUT,INPUT);
-  const rgba=g.getImageData(0,0,INPUT,INPUT).data;
   const tensor=new Float32Array(INPUT*INPUT*3),plane=INPUT*INPUT;
-  for(let i=0;i<plane;i++){
-   tensor[i]=rgba[i*4]/255;tensor[i+plane]=rgba[i*4+1]/255;
-   tensor[i+2*plane]=rgba[i*4+2]/255;
-  }
-  temp.width=temp.height=1;
-  const output=await engine.run({[engine.inputNames[0]]:new window.ort.Tensor('float32',tensor,[1,3,INPUT,INPUT])});
-  const heatmap=output[engine.outputNames[0]]?.data;
-  if(!heatmap)return null;
-  const result=decodeHeatmap(heatmap,roi.w,roi.h,{floor:.18});
-  return result?{quad:result.quad.map(p=>({x:(roi.x+p.x)/source.width,y:(roi.y+p.y)/source.height})),
-   confidence:result.confidence}:null;
+  try{
+   const g=temp.getContext('2d',{alpha:false,willReadFrequently:true});
+   if(!g)return null;
+   g.drawImage(source,roi.x,roi.y,roi.w,roi.h,0,0,INPUT,INPUT);
+   const rgba=g.getImageData(0,0,INPUT,INPUT).data;
+   for(let i=0;i<plane;i++){
+    tensor[i]=rgba[i*4]/255;tensor[i+plane]=rgba[i*4+1]/255;
+    tensor[i+2*plane]=rgba[i*4+2]/255;
+   }
+  }finally{temp.width=temp.height=1;}
+  return withHeatmap(engine,tensor,heatmap=>{
+   if(!heatmap)return null;
+   const result=decodeHeatmap(heatmap,roi.w,roi.h,{floor:.18});
+   return result?{quad:result.quad.map(p=>({x:(roi.x+p.x)/source.width,y:(roi.y+p.y)/source.height})),
+    confidence:result.confidence}:null;
+  });
  }
  // Never mark a neural guess 'verified'. The physical four-edge auditor
  // remains independent, and manual confirmation stays mandatory.
@@ -177,10 +190,8 @@
   if(!engine)return {ok:false,reason:'Runtime or model unavailable'};
   try{
    const input=new Float32Array(3*INPUT*INPUT);input.fill(.42);
-   const output=await engine.run({[engine.inputNames[0]]:new window.ort.Tensor('float32',input,[1,3,INPUT,INPUT])});
-   const data=output[engine.outputNames[0]]?.data;
-   return {ok:!!data&&data.length>=4*HEATMAP*HEATMAP,
-    tensorLength:data?.length||0,offline:true};
+   return await withHeatmap(engine,input,data=>({ok:!!data&&data.length>=4*HEATMAP*HEATMAP,
+    tensorLength:data?.length||0,offline:true}));
   }catch(error){return {ok:false,reason:String(error?.message||error)};}
  }
  window.DocFixNeuralEdges=Object.freeze({propose,selfTest,decodeHeatmap,orderPoints,acceptProposal,

@@ -64,3 +64,28 @@ for(const stale of [false,true]){
  assert.equal(deleted.length,stale?2:0);
 }
 console.log('PASS 2 CPU-only vendor cases: clean build and stale generated JSEP cleanup');
+
+// Exercise the exact production resource lifecycle with synthetic tensors.
+// Aliases, missing outputs, runtime rejection and decoder errors must not leak.
+async function testResources(){
+ const begin=code.indexOf(' async function withHeatmap('),end=code.indexOf(' async function infer(',begin);
+ assert.ok(begin>=0&&end>begin);
+ for(const mode of ['ok','alias','missing','run-failure','decode-failure','dispose-failure']){
+  let made=[],disposed=[];
+  const make=(data,fail=false)=>({data,dispose(){disposed.push(this);if(fail)throw Error('dispose failed');this.data=null;}});
+  const window={ort:{Tensor:class{constructor(type,data,shape){const t=make(data);made.push(t);return t;}}}};
+  const withHeatmap=new Function('window','INPUT',code.slice(begin,end)+';return withHeatmap;')(window,256);
+  const engine={inputNames:['x'],outputNames:['y'],async run({x}){
+   if(mode==='run-failure')throw Error('run failed');
+   if(mode==='alias')return {y:x,extra:x};
+   if(mode==='missing')return {};
+   const y=make([42],mode==='dispose-failure'),extra=make([7]);made.push(y,extra);return {y,extra};
+  }};
+  let result,failed=false;try{result=await withHeatmap(engine,[42],data=>{if(mode==='decode-failure')throw Error('decode failed');return data?.[0]??null;});}catch{failed=true;}
+  assert.equal(failed,['run-failure','decode-failure'].includes(mode));
+  if(!failed)assert.equal(result,mode==='missing'?null:42);
+  assert.equal(disposed.length,made.length);assert.equal(new Set(disposed).size,made.length);
+ }
+ console.log('PASS 6 ONNX tensor ownership cases, including alias and failures');
+}
+testResources().catch(e=>{console.error(e);process.exitCode=1;});
