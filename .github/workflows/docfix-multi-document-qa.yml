@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '102cdd617280a2e64601a12d6607cc192991f02e'
+          ref: '35ad165acd964af89099a32d302c4e04f1ba322f'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
@@ -31,10 +31,12 @@ jobs:
       - name: Verify pinned laboratory source and CPU-only vendor regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '102cdd617280a2e64601a12d6607cc192991f02e'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '67c31ca5c39ca8cf9fee1dbee9f7f0ad1a33c8f7'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '35ad165acd964af89099a32d302c4e04f1ba322f'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'fbb7b18e41f8f1235929c9d8c42cb742e28f5468'){throw 'DocFix tree changed'}
           node qa-neural-borders-v2.cjs
           if($LASTEXITCODE -ne 0){throw 'CPU vendor regression failed'}
+          node qa-compact-results-172.cjs
+          if($LASTEXITCODE -ne 0){throw 'Compact results regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
