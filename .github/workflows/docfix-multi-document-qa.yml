@@ -1,4 +1,4 @@
-name: DocFix Windows supervisor and incomplete OCR diagnostics (no publication)
+name: DocFix Windows identifier zones and dictionary configuration trial (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,20 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '181f21b0f093422d18ff5ef488cdf073fc3facba'
+          ref: 'c8df1ff7270288c0711473b9d0c2291573160bd6'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed geometric regressions
+      - name: Verify pinned laboratory source and changed OCR zone regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '181f21b0f093422d18ff5ef488cdf073fc3facba'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'ec636d5d5e143ec530db2e1438e3b25f6d6fd8cf'){throw 'DocFix tree changed'}
-          node qa-supervisor-173.cjs
-          if($LASTEXITCODE -ne 0){throw 'Vision supervisor regression failed'}
+          if((git rev-parse HEAD) -ne 'c8df1ff7270288c0711473b9d0c2291573160bd6'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '60fd1de89ecf99e24cf2cf38bfb32e56afdd35e7'){throw 'DocFix tree changed'}
+          node qa-ocr-fields-178.cjs
+          if($LASTEXITCODE -ne 0){throw 'OCR zone regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -46,7 +46,7 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run actual local bilingual OCR on four synthetic document profiles
+      - name: Run targeted OCR and dictionary initialization comparison
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')

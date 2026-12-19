@@ -12,8 +12,8 @@ const marker=' window.DocFixQAData=Object.freeze({snapshot:()=>entries.map(e=>({
 if(html.split(marker).length!==2)throw Error('Private editor injection anchor missing or ambiguous');
 const ocr=fs.readFileSync(path.join(app,'app','ocr-max.js'),'utf8');
 const extract=(a,b)=>{const i=ocr.indexOf(a),j=ocr.indexOf(b,i);if(i<0||j<=i)throw Error('Missing OCR extraction anchor '+a);return ocr.slice(i,j);};
-const validators=extract('function cfValid(','function signals(')+extract('function codedFieldConsensus(','function td1Fields(');
-const hook=' window.__DocFixOCRQA=(()=>{'+validators+';return {cfValid,fiscalCandidates,validatedTD1,codedFieldConsensus};})();\n';
+const validators=extract('function cfValid(','function signals(')+extract('function codedFieldConsensus(','function td1Fields(')+extract('function codedIdentifierZones(','async function recognizeOne(');
+const hook=' window.__DocFixOCRQA=(()=>{'+validators+';return {cfValid,fiscalCandidates,validatedTD1,codedFieldConsensus,codedIdentifierZones,codedZoneTarget,reviewCodedIdentifier};})();\n';
 const patched=html.replace(marker,hook+' window.__DocFixWindowsEditorQA='+moduleBox.exports.toString()+';\n'+marker);
 const index=patched.indexOf(marker),scriptStart=patched.lastIndexOf('<script>',index)+8,scriptEnd=patched.indexOf('</script>',index);
 if(scriptStart<8||scriptEnd<index)throw Error('Invalid editor script boundary');
