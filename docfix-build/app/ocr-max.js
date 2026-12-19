@@ -536,11 +536,15 @@ async function reviewCodedIdentifier(source,target,current,read=null){
  if(!target||!current()||!source?.width||!source?.height)return null;
  const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
  if(sw<12||sh<6||sx<0||sy<0||sx+sw>source.width||sy+sh>source.height||sw/sh>22)return null;
- const scale=Math.min(4,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale)),values=[],confidences=[];
+ const values=[],confidences=[];
  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
  try{
   const engine=read?null:await worker();
-  for(const [filter,psm] of [['none','7'],['grayscale(1) contrast(1.7)','7']]){
+  // Moderate contrast and a different raster scale for licence identifiers;
+  // retain the already validated plate rereading path.
+  const variants=target.kind==='licence'?[['none','7',4],['grayscale(1) contrast(1.12)','7',3]]:[['none','7',4],['grayscale(1) contrast(1.7)','7',4]];
+  for(const [filter,psm,maxScale] of variants){
+   const scale=Math.min(maxScale,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale));
    if(!current())return null;
    const c=document.createElement('canvas');c.width=w+40;c.height=h+40;
    try{

@@ -76,7 +76,7 @@ assert.ok(!src.includes('mergeDisplayFields(result.structuredFields,result.coded
 console.log('PASS 17 coded identifier zone checks: explicit label, geometry agreement, bounds, duplicate and conflict rejection; review only');
 async function zoneLifecycle(){
  const target=zoneApi.codedZoneTarget(passes,du,[]),source={width:500,height:200},made=[];
- const document={createElement:()=>{const c={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){}})};made.push(c);return c;}};
+ const document={createElement:()=>{const c={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){c.drawFilter=this.filter;}})};made.push(c);return c;}};
  const fn=new Function('document',zoneCode+';return reviewCodedIdentifier;')(document);
  for(const [a,b,ok] of [['ZZ123ZZ','ZZ123ZZ',true],['ZZ123ZZ','ZZ123ZY',false],['2212377','2212377',false],['ZZ123ZZ','',false]]){
   let count=0;const r=await fn(source,target,()=>true,async()=>({text:[a,b][count++],confidence:95}));
@@ -90,6 +90,16 @@ async function zoneLifecycle(){
   assert.ok(calls.every(c=>c.psm==='7'&&c.alphabet==='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'));
  }
  console.log('PASS 5 low-confidence review checks; structured-field threshold unchanged');
+ const licenceTarget={...target,kind:'licence',name:'Numero patente (5)'};
+ for(const [second,conf,ok] of [['ZZ0000000',52,true],['220000000',52,false],['ZZ0000000',49,false],['ZZ0000000',NaN,false]]){
+  const seen=[];
+  const r=await fn(source,licenceTarget,()=>true,async(c,psm,alphabet)=>{seen.push({width:c.width,height:c.height,filter:c.drawFilter,psm,alphabet});return {text:seen.length===1?'ZZ0000000':second,confidence:seen.length===1?53:conf};});
+  assert.equal(!!r,ok);if(r){assert.equal(r.reviewOnly,true);assert.equal(r.confidence,52);}
+  assert.equal(seen.length,2);assert.equal(seen[0].filter,'none');assert.equal(seen[1].filter,'grayscale(1) contrast(1.12)');assert.ok(seen[1].width<seen[0].width);
+ }
+ const plateSeen=[];await fn(source,target,()=>true,async(c)=>{plateSeen.push([c.width,c.drawFilter]);return {text:'ZZ123ZZ',confidence:90};});
+ assert.equal(plateSeen[0][0],plateSeen[1][0]);assert.equal(plateSeen[1][1],'grayscale(1) contrast(1.7)');
+ console.log('PASS 5 licence-specific moderate contrast and unchanged plate scenarios');
  assert.ok(made.every(c=>c.width===1&&c.height===1));
  assert.equal(source.width,500);assert.equal(source.height,200);
  console.log('PASS 4 coded zone OCR review lifecycle cases and scratch cleanup');
