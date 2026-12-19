@@ -28,3 +28,24 @@ for(let i=0;i<1000;i++){
  assert.equal(api.matchGroups([a,a],[c,a],1200,900),null);
 }
 console.log('PASS supervisor: 4000 rotated corner-order cases, 6000 invalid/conflicting audit cases, 1000 group matching cycles; review gate retained');
+
+const q=quad(.1,.15,.65,.4),b=q.map(p=>({x:p.x+.0003,y:p.y+.0003}));
+const first={quad:quad(.1,.1,.3,.2)},second={quad:quad(.1,.6,.3,.2)};
+const original=window.DocFixOpenCV.overlap;
+const invalid=[undefined,null,{}, {iou:NaN,contain:0},{iou:1,contain:NaN},{iou:1,contain:-.1},{iou:1.2,contain:1},{iou:.95,contain:.2},{iou:Infinity,contain:1},{iou:1,contain:Infinity},{iou:0,contain:1.1}];
+for(const value of invalid){
+ window.DocFixOpenCV.overlap=(a,z)=>a===b||z===b?value:original(a,z);
+ assert.equal(api.choose(q,q,audit(q),audit(b),1200,900),null);
+ window.DocFixOpenCV.overlap=()=>value;
+ assert.equal(api.compatible(q,q,1200,900),false);
+ assert.equal(api.matchGroups([first,second],[second,first],1200,900),null);
+}
+window.DocFixOpenCV.overlap=()=>{throw Error('geometry unavailable')};
+assert.equal(api.compatible(q,q,1200,900),false);
+assert.equal(api.matchGroups([first,second],[second,first],1200,900),null);
+delete window.DocFixOpenCV.overlap;
+assert.equal(api.compatible(q,q,1200,900),false);
+assert.equal(api.matchGroups([first,second],[second,first],1200,900),null);
+window.DocFixOpenCV.overlap=original;
+assert.ok(api.choose(q,q,audit(q),audit(b),1200,900)?.agreement);
+console.log('PASS 38 overlap fail-closed checks including missing, invalid, inconsistent and throwing geometry');

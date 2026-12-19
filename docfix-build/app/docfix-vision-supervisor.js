@@ -6,7 +6,17 @@
 (()=>{'use strict';
  const area=q=>Math.abs(q.reduce((s,p,i)=>s+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
  const order=q=>window.DocFixNeuralEdges?.orderPoints?.(q)||null;
- const polygon=(a,b)=>window.DocFixOpenCV?.overlap?.(a,b)||{iou:0,contain:0};
+ // Unknown overlap is not zero overlap. Veto malformed, unavailable or
+ // inconsistent measurements both for matching and for disjointness.
+ const invalidOverlap=Object.freeze({iou:0,contain:1});
+ function polygon(a,b){
+  try{
+   const p=window.DocFixOpenCV?.overlap?.(a,b),eps=1e-8;
+   if(!Number.isFinite(p?.iou)||!Number.isFinite(p?.contain)||p.iou<0||p.contain<0||
+      p.iou>1+eps||p.contain>1+eps||p.iou>p.contain+eps)return invalidOverlap;
+   return {iou:Math.min(1,p.iou),contain:Math.min(1,p.contain)};
+  }catch{return invalidOverlap;}
+ }
  const dist=(a,b,w,h)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
  const shortest=(q,w,h)=>Math.min(...q.map((p,i)=>dist(p,q[(i+1)%4],w,h)));
  function safe(q){
