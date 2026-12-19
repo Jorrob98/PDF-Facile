@@ -74,7 +74,15 @@
     }finally{if(header)header.width=header.height=1;c.width=c.height=1;}
    }
    passes.push({mode,readings});
-   if(mode==='contrast'&&decide(passes))break;
+   // A later pass cannot remove contradictory strong evidence. After
+   // natural + contrast, a lone header vote cannot reach the two-vote gate.
+   // These abstentions are logically final; no positive threshold changes.
+   const directions=new Set(passes.flatMap(p=>p.readings.filter(r=>evidence(r,p.mode).strong).map(r=>r.angle)));
+   if(directions.size>1)return null;
+   if(mode==='contrast'){
+    if(decide(passes))break;
+    if(!passes.some(p=>vote(p)))return null;
+   }
   }
   return decide(passes);
  }

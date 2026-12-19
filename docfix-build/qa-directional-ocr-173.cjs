@@ -29,3 +29,29 @@ for(const [mode,start,end,gain] of [['none',0,0,1],['patch',80,144,.6],['bright'
 }
 assert.equal(correct(new Uint8Array(4),1,1),null);
 console.log('PASS directional OCR: four synthetic dark bands, four abstention cases, no glare reconstruction');
+
+ // Exhaustive decision parity against the previous three-pass algorithm.
+ // Canvas/read doubles deliberately supply identical evidence per pass.
+ async function orientationParity(){
+  const source=fs.readFileSync(path.join(__dirname,'app/docfix-landscape-orientation.js'),'utf8');
+  const win={},document={createElement:()=>({width:0,height:0,getContext:()=>({fillRect(){},translate(){},rotate(){},drawImage(){}})})};
+  new Function('window','document',source)(win,document);
+  const api=win.DocFixLandscapeOrientation,variants=[
+   {text:'',confidence:0},
+   {text:'CARTA DI IDENTITA COGNOME',confidence:90},
+   {text:'CARTA DI IDENTITA COGNOME DATA DI NASCITA',confidence:90},
+   {text:'PATENTE DI GUIDA COGNOME DATA DI NASCITA',confidence:85}
+  ];
+  let cases=0,oldReads=0,newReads=0;
+  for(let n=0;n<4096;n++){
+   const readings=Array.from({length:6},(_,i)=>variants[(n>>(i*2))&3]);
+   const passes=['natural','contrast','header'].map((mode,i)=>({mode,readings:[{angle:0,...readings[i*2]},{angle:180,...readings[i*2+1]}]}));
+   const early=api.decide(passes.slice(0,2)),expected=early||api.decide(passes);
+   let count=0;const actual=await api.probe({width:640,height:400},async()=>readings[count++]);
+   assert.deepEqual(actual,expected,'decision parity case '+n);
+   assert.ok(count<=(early?4:6));oldReads+=early?4:6;newReads+=count;cases++;
+  }
+  assert.ok(newReads<oldReads);
+  console.log('PASS '+cases+' orientation parity cases; simulated OCR reads '+oldReads+' -> '+newReads);
+ }
+ orientationParity().catch(e=>{console.error(e);process.exitCode=1;});
