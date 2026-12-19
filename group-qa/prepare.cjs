@@ -19,6 +19,6 @@ const index=patched.indexOf(marker),scriptStart=patched.lastIndexOf('<script>',i
 if(scriptStart<8||scriptEnd<index)throw Error('Invalid editor script boundary');
 new Function(patched.slice(scriptStart,scriptEnd));
 fs.writeFileSync(path.join(app,'app','index.html'),patched);
-const expression="window.__DocFixWindowsEditorQA()";
-const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+",true);log('WINDOWS_AB_RESULT',JSON.stringify(result));log('WINDOWS_PROCESS_METRICS',JSON.stringify(app.getAppMetrics().map(m=>({type:m.type,memory:m.memory,cpu:m.cpu}))));app.exit(0);}catch(e){log('WINDOWS_AB_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
+const expression="window.__DocFixWindowsEditorQA";
+const replacement="async function runSelfTest(){let win;try{win=(await createWindow({show:false,selfTest:true})).win;const result=await win.webContents.executeJavaScript("+JSON.stringify(expression)+"+'('+JSON.stringify(process.argv.includes('--docfix-ocr-mode=lstm')?'lstm':'legacy')+')',true);log('WINDOWS_AB_RESULT',JSON.stringify(result));log('WINDOWS_PROCESS_METRICS',JSON.stringify(app.getAppMetrics().map(m=>({type:m.type,memory:m.memory,cpu:m.cpu}))));app.exit(0);}catch(e){log('WINDOWS_AB_FAIL',e);app.exit(2);}finally{try{win?.destroy()}catch{}try{server?.close()}catch{}}}\n";
 const candidate=src.slice(0,start)+replacement+src.slice(end);new Function(candidate);fs.writeFileSync(main,candidate);

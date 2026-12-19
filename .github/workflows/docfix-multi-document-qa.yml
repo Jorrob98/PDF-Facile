@@ -1,4 +1,4 @@
-name: DocFix Windows native package version and OCR review gates (no publication)
+name: DocFix Windows calendar guards and isolated LSTM comparison (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,20 +21,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '6481abb1ca5882766ca3a51331dccf295f6d649d'
+          ref: 'bc12c8606bd24a842631e7d22339aa74de0bd51e'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and new OCR regressions
+      - name: Verify pinned laboratory source and CF and MRZ calendar regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '6481abb1ca5882766ca3a51331dccf295f6d649d'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '7f8016fbe83e3e62fbeb34894495c4e3fffd4f09'){throw 'DocFix tree changed'}
-          node qa-geometric-business-consensus.cjs
-          if($LASTEXITCODE -ne 0){throw 'Native role geometry regression failed'}
+          if((git rev-parse HEAD) -ne 'bc12c8606bd24a842631e7d22339aa74de0bd51e'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'a7aec3c292860628184149bb1bf2f1c7ffdf20b2'){throw 'DocFix tree changed'}
           node qa-ocr-fields-178.cjs
           if($LASTEXITCODE -ne 0){throw 'OCR review regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
@@ -49,51 +47,22 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build and verify de-duplicated ASAR without publication
-        id: package
-        run: |
-          $ErrorActionPreference='Stop'
-          npm run dist
-          if($LASTEXITCODE -ne 0){throw 'Build failed'}
-          $installer='dist/DocFix_Setup_1.9.34.exe'
-          $asar='dist/win-unpacked/resources/app.asar'
-          if(!(Test-Path $installer) -or !(Test-Path $asar)){throw 'Installer or ASAR missing'}
-          $size=(Get-Item $installer).Length
-          $sig=(Get-AuthenticodeSignature $installer).Status
-          Write-Host "DEDUP_INSTALLER_RESULT bytes=$size asarBytes=$((Get-Item $asar).Length) signature=$sig sha256=$((Get-FileHash $installer -Algorithm SHA256).Hash)"
-          node -e "const a=require(require.resolve('@electron/asar',{paths:[require.resolve('app-builder-lib')]})),fs=require('fs'),p='dist/win-unpacked/resources/app.asar',list=a.listPackage(p).map(s=>s.split(String.fromCharCode(92)).join('/').replace(/^\/+/,''));if(list.some(s=>s==='node_modules'||s.startsWith('node_modules/')))throw Error('Production dependencies still packed');for(const f of ['app/vendor/docfix-ml/ort.min.js','app/vendor/docfix-ml/ort-wasm-simd-threaded.wasm','app/vendor/docfix-ml/lcnet100_h_e_bifpn_256_fp32.onnx','app/vendor/opencv/opencv.js','app/vendor/tessdata/ita.traineddata.gz','app/vendor/tessdata/eng.traineddata.gz','app/vendor/third-party-notices/inventory.json']){if(!list.includes(f)||!a.extractFile(p,require('node:path').normalize(f)).equals(fs.readFileSync(f)))throw Error('Missing or changed vendor '+f)};console.log('DEDUP_ASAR_PASS entries='+list.length)"
-          if($LASTEXITCODE -ne 0){throw 'ASAR inspection failed'}
-          if($size -ge 178274176){throw 'Installer lost the validated size saving'}
-      - name: Test targeted identifier alphabet using unchanged review gate
-        if: ${{ !cancelled() && steps.vendor.outcome == 'success' }}
+      - name: Compare legacy-capable and LSTM-only OCR in isolated Electron processes
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
           node ../group-qa/prepare.cjs
           if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          $out=Join-Path $env:RUNNER_TEMP 'ocr.stdout'
-          $err=Join-Path $env:RUNNER_TEMP 'ocr.stderr'
-          $profile=Join-Path $env:RUNNER_TEMP 'ocr-profile'
-          $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
-          $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
-          $p.Refresh()
-          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
-          Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual OCR benchmark failed'}
-      - name: Run native self-test from unmodified packaged executable
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        run: |
-          $ErrorActionPreference='Stop'
-          $exe=Join-Path $PWD.Path 'dist/win-unpacked/DocFix.exe'
-          if(!(Test-Path $exe)){throw 'Packaged executable missing'}
-          $out=Join-Path $env:RUNNER_TEMP 'packed.stdout'
-          $err=Join-Path $env:RUNNER_TEMP 'packed.stderr'
-          $profile=Join-Path $env:RUNNER_TEMP 'packed-profile'
-          $p=Start-Process -FilePath $exe -ArgumentList @('--self-test',('"'+'--user-data-dir='+$profile+'"')) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          if(!$p.WaitForExit(480000)){Stop-Process -Id $p.Id -Force;throw 'Packaged self-test timed out'}
-          $p.Refresh()
-          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
-          if(Test-Path $profile){$logs=Get-ChildItem $profile -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue;foreach($l in $logs){$raw+=[Environment]::NewLine+(Get-Content $l.FullName -Raw -ErrorAction SilentlyContinue)}}
-          Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'SELF_TEST_RESULT' -or $raw -match 'SELF_TEST_FAIL'){throw 'Packaged self-test failed'}
+          foreach($mode in @('legacy','lstm')){
+            $out=Join-Path $env:RUNNER_TEMP "$mode.stdout"
+            $err=Join-Path $env:RUNNER_TEMP "$mode.stderr"
+            $profile=Join-Path $env:RUNNER_TEMP "$mode-profile"
+            $argsList=@('"' + $PWD.Path + '"','--self-test',("--docfix-ocr-mode="+$mode),('"' + '--user-data-dir='+$profile+'"'))
+            $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
+            $p.Refresh()
+            $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
+            Write-Host "OCR_MODE $mode"
+            Write-Host $raw
+            if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw "OCR trial failed: $mode"}
+          }
