@@ -26,3 +26,15 @@ body.has-document #workspace .action-bar .download,body.has-document #workspace 
 @media(min-width:900px){body.has-document #workspace .pages{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 @media(min-width:1180px){body.has-document #workspace .pages{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
 @media(max-width:540px){body.has-document #workspace .pages{grid-template-columns:1fr!important}body.has-document #workspace .preview{height:200px!important}}
+
+/* Results: clearer review status and reduced visual noise in dense grids. */
+body.has-document #workspace .page-card{border:1px solid #d5e0e9!important;box-shadow:0 3px 12px #163a5410!important}
+body.has-document #workspace .page-card.needs-check{border-color:#d6a64a!important;box-shadow:0 0 0 1px #d6a64a22!important}
+body.has-document #workspace .preview{background:#edf3f7!important}
+body.has-document #workspace .tag{font-size:11px!important;line-height:1.35!important;background:#e1f4eb!important;color:#145b43!important}
+body.has-document #workspace .tag.warning{background:#fff0d2!important;color:#794707!important}
+body.has-document #workspace .card-info strong{display:block;overflow-wrap:anywhere;line-height:1.35!important}
+body.has-document #workspace .card-info small{color:#40566c!important}
+body.has-document #workspace .page-card .card-controls{gap:6px!important;flex-wrap:wrap!important}
+body.has-document #workspace .page-card .card-controls button:focus-visible{outline:2px solid #087f92!important;outline-offset:2px!important}
+body.has-document #workspace .action-bar .download:disabled{opacity:.65!important;cursor:not-allowed!important}

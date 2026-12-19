@@ -7,3 +7,12 @@ assert.ok(css.includes('.action-bar{position:static!important'));
 assert.ok(!css.includes('.editor-dialog')&&!css.includes('.editor-frame'));
 for(const line of css.split('\n').filter(l=>l.includes('{')))assert.ok(line.includes('body.has-document #workspace'),'scope results only');
 console.log('PASS: compact results stylesheet linked, scoped, adaptive; editor not styled');
+
+// Professional compact presentation: keep warnings distinguishable and
+// keyboard focus visible, without modifying rendering or editor geometry.
+assert.ok(css.includes('.page-card.needs-check{border-color:#d6a64a'));
+assert.ok(css.includes('.tag.warning{background:#fff0d2!important;color:#794707'));
+assert.ok(css.includes('button:focus-visible{outline:2px solid #087f92'));
+assert.ok(css.includes('.action-bar .download:disabled{opacity:.65'));
+assert.ok(css.includes('object-fit:contain!important'));
+console.log('PASS: review contrast, focus visibility, disabled state and uncropped thumbnail rules');
