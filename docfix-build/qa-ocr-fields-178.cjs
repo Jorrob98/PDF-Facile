@@ -137,3 +137,8 @@ console.log('PASS whitelist reset and explicit low-confidence review presentatio
  }
  for(const date of ['000229','960229','900430','900131'])assert.ok(f.validatedTD1(mrz('XX1234567',date)));
  console.log('PASS calendar checks: 1024 checksum-valid impossible CF omocodia variants, 10 valid CF dates and 14 TD1 dates');
+
+const present=new Function(clip('function fieldChips(','function modal(')+';return fieldChips;')();
+const empty=present({},[]);assert.ok(empty.includes('Nessun campo strutturato disponibile'));assert.ok(!empty.includes('ocr-raw-section'));
+const display=present({plates:['ZZ123ZZ','ZZ123ZZ'],cfs:['<script>']},[{name:'Targa (A)',value:'ZZ999ZZ',source:'ocr-coded-consensus',confidence:.68}]);
+assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<details class="ocr-raw-section">'));assert.ok(display.includes('NON verificate'));assert.ok(display.indexOf('ZZ999ZZ')<display.indexOf('<details'));assert.ok(display.indexOf('ZZ123ZZ')>display.indexOf('<details'));assert.equal(display.split('ZZ123ZZ').length,2);assert.ok(display.includes('&lt;script&gt;'));assert.ok(!display.includes('<script>'));assert.ok(src.includes('fieldChips(s,r.structuredFields)'));console.log('PASS OCR review presentation: distinct structured and raw values, escaped text, deduplication and empty state');

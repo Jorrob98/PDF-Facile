@@ -21,7 +21,11 @@ function ensureStyle(){
  .ocr-actions .primary{background:#0b8f84;color:#fff}.ocr-actions .secondary{background:#edf2f4;color:#405f70}.ocr-actions .danger{background:#fff0ef;color:#9b3d35}
  .ocr-result-meta{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.ocr-chip{padding:6px 9px;border-radius:999px;background:#e9f6f3;color:#146d64;font-size:11px;font-weight:850}
  .ocr-text{width:100%;min-height:280px;resize:vertical;border:1px solid #cbdde2;border-radius:12px;padding:13px;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#17384b;background:#fbfdfd}
- .ocr-fields{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}.ocr-field-chip{padding:6px 9px;border-radius:9px;background:#f0f5f7;color:#36596a;font:750 11px system-ui}
+ .ocr-fields{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}.ocr-field-chip{padding:7px 10px;border-radius:8px;background:#f0f5f7;color:#36596a;font:750 12px/1.45 system-ui;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+ .ocr-field-section,.ocr-raw-section,.ocr-local-review{border:1px solid #d6e2e8;border-radius:12px;padding:12px 14px;margin:12px 0}
+ .ocr-field-section h4{font-size:14px;color:#23495c;margin:0 0 4px}.ocr-field-section p{font-size:12px;margin:0}.ocr-empty{font-size:12px;color:#40566c}
+ .ocr-raw-section,.ocr-local-review{background:#fffaed;border-color:#e6c785;color:#794707}.ocr-raw-section summary{cursor:pointer;font-size:12px;font-weight:800}.ocr-local-review p{color:#694910;margin:6px 0;font-size:12px;overflow-wrap:anywhere}
+ .ocr-card button:focus-visible,.ocr-card summary:focus-visible,.ocr-card textarea:focus-visible{outline:2px solid #087f92;outline-offset:2px}
  @media(max-width:700px){.ocr-grid{grid-template-columns:1fr}.ocr-grid .wide{grid-column:auto}.ocr-card{padding:18px}}
  `;document.head.appendChild(s);
 }
@@ -1301,12 +1305,15 @@ async function drain(){
  });
 }
 function fieldChips(s,structured=[]){
- const all=[...s.cfs.map(x=>'CF '+x),...s.vins.map(x=>'VIN '+x),...s.plates.map(x=>'Targa '+x),...s.dates.map(x=>'Data '+x),...s.mrz.map(x=>'MRZ '+x)];
+ const raw=[...(s?.cfs||[]).map(x=>'CF '+x),...(s?.vins||[]).map(x=>'VIN '+x),...(s?.plates||[]).map(x=>'Targa '+x),...(s?.dates||[]).map(x=>'Data '+x),...(s?.mrz||[]).map(x=>'MRZ '+x)];
+ const fields=[];
  for(const f of structured||[]){
   const pct=['cf-checksum','cf-consensus','mrz-check-digits'].includes(f.source)?'':Number.isFinite(Number(f.confidence))?' · '+Math.round(Number(f.confidence)*100)+'%':'';
-  all.push(String(f.name||'Campo')+': '+String(f.value||'')+pct);
+  fields.push(String(f.name||'Campo')+': '+String(f.value||'')+pct);
  }
- return [...new Set(all)].map(x=>'<span class="ocr-field-chip">'+escapeHtml(x)+'</span>').join('');
+ const chips=values=>[...new Set(values)].map(x=>'<span class="ocr-field-chip">'+escapeHtml(x)+'</span>').join('');
+ return '<section class="ocr-field-section"><h4>Campi estratti</h4><p>Controlli formali OCR, non autenticazione del documento.</p><div class="ocr-fields">'+(chips(fields)||'<span class="ocr-empty">Nessun campo strutturato disponibile</span>')+'</div></section>'+
+ (raw.length?'<details class="ocr-raw-section"><summary>Rilevazioni grezze · NON verificate</summary><div class="ocr-fields">'+chips(raw)+'</div></details>':'');
 }
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function modal(html){
@@ -1322,7 +1329,7 @@ function openResult(entry){
    <span class="ocr-chip">Confidenza: ${Math.round((r.confidence||0)*100)}%</span>
    ${providers.map(x=>'<span class="ocr-chip">'+escapeHtml(x)+'</span>').join('')}
   </div>
-  <div class="ocr-fields">${fieldChips(s,r.structuredFields)||'<span class="ocr-field-chip">Nessun campo strutturato validato</span>'}</div>
+  ${fieldChips(s,r.structuredFields)}
   ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
   <textarea class="ocr-text" spellcheck="false"></textarea>
   ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
