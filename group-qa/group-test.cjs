@@ -39,6 +39,7 @@ module.exports=async function groupWindowsQA(){
  moduleTimes('DocFixScanner',['process','resize','detectDocument']);
  moduleTimes('DocFixCardFinish',['finish']);
  moduleTimes('DocFixNeuralEdges',['detect','propose','predict']);
+ moduleTimes('DocFixLandscapeOrientation',['probe']);
  localStorage.removeItem('docfix_crop_mode');
  let list=[];
  const heap=()=>performance.memory?.usedJSHeapSize??null;
@@ -48,9 +49,12 @@ module.exports=async function groupWindowsQA(){
   const importMs=Math.round(performance.now()-start),afterHeap=heap();
   check(list.length===10&&list.every(e=>e.manualPending===true&&e.cropVerified===false),'Unexpected source separation or review state');
   check(list.every(e=>Math.max(...quads.map(q=>window.DocFixOpenCV.overlap(q,e.sourceQuad).iou))>=.85),'Unexpected geometry');
+  check((await window.DocFixNeuralEdges.selfTest()).ok,'Actual ONNX model self-test failed');
+  const hash=async p=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',p.getContext('2d').getImageData(0,0,p.width,p.height).data))).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const rows=[];for(const e of list)rows.push({quad:e.sourceQuad,rotation:e.rotation,manual:e.manualPending,proof:e.denseEdgeEvidence,orientation:e.ocrOrientationState??null,pixels:await hash(e.processed)});
   const unique=new Set(list.flatMap(e=>[e.original,e.processed]));
   const canvasBytes=[...unique].filter(Boolean).reduce((n,x)=>n+x.width*x.height*4,0);
   const timings=[...stats.entries()].map(([stage,v])=>({stage,calls:v.calls,ms:Math.round(v.ms*10)/10,maxMs:Math.round(v.maxMs*10)/10})).sort((a,b)=>b.ms-a.ms);
-  return {scope:'one synthetic ten-card Windows Electron import, instrumented; inclusive timings may overlap; JS heap is a snapshot, not peak memory',importMs,initialHeap,afterHeap,retainedCanvasBytesEstimate:canvasBytes,documents:list.length,manualGatePreserved:true,timings};
+  return {scope:'one synthetic ten-card Windows Electron import, instrumented; inclusive timings may overlap; JS heap is a snapshot, not peak memory',importMs,initialHeap,afterHeap,retainedCanvasBytesEstimate:canvasBytes,documents:list.length,manualGatePreserved:true,rows,timings};
  }finally{for(const r of restorers.reverse())r();for(const v of new Set([c,...list.flatMap(e=>[e.processed,e.original])]))if(v)v.width=v.height=1;}
 };
