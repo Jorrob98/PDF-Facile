@@ -20,14 +20,20 @@ copy(ita,path.join(v,'tessdata','ita.traineddata.gz'));
 
 /* Local DocAligner model and local ONNX Runtime: ZERO CDN fetch at runtime. */
 const ort=path.join(nm,'onnxruntime-web','dist'),ml=path.join(v,'docfix-ml');
-copy(path.join(ort,'ort.min.js'),path.join(ml,'ort.min.js'));
+// The runtime uses the WASM CPU provider exclusively. The slim distribution
+// passed Windows parity (50466352038); preserve all non-JSEP WASM variants.
+copy(path.join(ort,'ort.wasm.min.js'),path.join(ml,'ort.min.js'));
 let wasmCount=0;
 for(const name of fs.readdirSync(ort)){
-  if(/^ort-wasm.*\.(?:wasm|mjs)$/.test(name)){
+  if(/^ort-wasm.*\.(?:wasm|mjs)$/.test(name)&&!/\.jsep\./.test(name)){
     copy(path.join(ort,name),path.join(ml,name));wasmCount++;
   }
 }
-if(wasmCount<1)throw new Error('ONNX Runtime WASM assente');
+if(wasmCount<1||!fs.existsSync(path.join(ml,'ort-wasm-simd-threaded.wasm')))throw new Error('ONNX Runtime CPU WASM assente');
+// Clean only the obsolete generated JSEP files from earlier vendor builds.
+for(const name of fs.readdirSync(ml)){
+  if(/^ort-wasm.*\.jsep\.(?:wasm|mjs)$/.test(name))fs.unlinkSync(path.join(ml,name));
+}
 copy(path.join(nm,'quadscan','models','lcnet100_h_e_bifpn_256_fp32.onnx'),
  path.join(ml,'lcnet100_h_e_bifpn_256_fp32.onnx'));
 copy(path.join(nm,'quadscan','licenses','DocAligner-LICENSE.txt'),

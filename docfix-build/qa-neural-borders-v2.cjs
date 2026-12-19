@@ -41,3 +41,24 @@ assert.ok(code.includes('new URL(BASE,window.location.href).href'),
 assert.ok(!/https?:\/\//i.test(code.replace(/^\/\*[\s\S]*?\*\//,'').replace(/\/\/[^\n]*/g,'')),
  'no public URL in runtime');
 console.log('PASS: local ONNX heatmap, 4-corner safety, 2-card ROI, no CDN and manual confirmation');
+
+// Build selection is tested with a small virtual filesystem; no npm files
+// or source documents are modified. A Windows build checks actual binaries.
+const vendor=fs.readFileSync(path.join(__dirname,'prepare-vendor.js'),'utf8');
+const va=vendor.indexOf("const ort=path.join(nm,'onnxruntime-web','dist')"),vb=vendor.indexOf("copy(path.join(nm,'quadscan','models'",va);
+assert.ok(va>=0&&vb>va);
+const snippet=vendor.slice(va,vb);
+const files=['ort.wasm.min.js','ort.min.js','ort-wasm-simd-threaded.wasm','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.jsep.wasm','ort-wasm-simd-threaded.jsep.mjs'];
+for(const stale of [false,true]){
+ const copied=[],deleted=[],out=new Set(stale?['ort-wasm-simd-threaded.jsep.wasm','ort-wasm-simd-threaded.jsep.mjs','custom.txt']:['custom.txt']);
+ const p={join:(...a)=>a.join('/')};
+ const fake={readdirSync:d=>d.endsWith('/dist')?files:[...out],existsSync:f=>out.has(f.split('/').pop()),unlinkSync:f=>{const n=f.split('/').pop();deleted.push(n);out.delete(n);}};
+ const copy=(a,b)=>{copied.push([a,b]);out.add(b.split('/').pop());};
+ new Function('fs','path','nm','v','copy',snippet)(fake,p,'node_modules','app/vendor',copy);
+ assert.ok(copied.some(([a,b])=>a.endsWith('/ort.wasm.min.js')&&b.endsWith('/ort.min.js')));
+ assert.ok(copied.every(([a])=>!a.includes('.jsep.')));
+ assert.ok(out.has('custom.txt'));
+ assert.ok([...out].every(x=>!x.includes('.jsep.')));
+ assert.equal(deleted.length,stale?2:0);
+}
+console.log('PASS 2 CPU-only vendor cases: clean build and stale generated JSEP cleanup');
