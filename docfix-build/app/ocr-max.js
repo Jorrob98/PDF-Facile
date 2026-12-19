@@ -385,9 +385,14 @@ function wrappedBusinessFields(text){
 function geometricBusinessFields(text,tsv,w,h){
  if(typeof tsv!=='string'||tsv.length>1048576||typeof text!=='string'||text.length>100000||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>10000||h>10000)return [];
  const rows=tsv.split(/\r?\n/),header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
- if(rows[0]!==header||rows.length>10000)return [];
+ if(rows.length>10000)return [];
+ // Native GetTSVText output may begin with a page/word row, without a CLI header.
+ const first=rows[0]?.replace(/^\uFEFF/,'');
+ const from=first===header?1:0;
+ if(from===0&&!/^(?:1\t[1-9]\d*\t0\t0\t0\t0\t|5\t[1-9]\d*\t)/.test(first||''))return [];
+ if(from===0)rows[0]=first;
  const lines=new Map(),key=s=>s.trim().replace(/\s+/g,' ').toUpperCase();let words=0;
- for(const row of rows.slice(1)){
+ for(const row of rows.slice(from)){
   if(!row)continue;
   const a=row.split('\t');if(a[0]!=='5')continue;
   if(a.length!==12||++words>4096||a.slice(1,10).some(v=>!/^\d+$/.test(v)))return [];

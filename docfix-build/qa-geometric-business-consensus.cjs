@@ -20,3 +20,15 @@ assert.equal(reconcile([{name:'natural',text:'VENDITORE:\nESEMPIO ALFA',confiden
 const conflict=reconcile([{...pass,name:'natural'},{name:'contrast',text:'VENDITORE: ESEMPIO BETA',confidence:55}]);assert.equal(conflict.out.length,0);assert.equal(conflict.errors.length,1);count++;
 
 console.log('PASS '+count+' new geometry and consensus scenarios');
+
+const raw=make(rows).split('\n').slice(1).join('\n'),page=[1,1,0,0,0,0,0,0,800,600,-1,''].join('\t');
+for(const tsv of [raw,page+'\n'+raw,'\uFEFF'+make(rows),'\uFEFF'+page+'\n'+raw,(page+'\n'+raw).replace(/\n/g,'\r\n')]){
+ assert.deepEqual(after.geometricBusinessFields(text,tsv,800,600),pass.geometryRoles);count++;
+}
+for(const tsv of ['NOT TSV\n'+raw,'5\t1\tBROKEN\n'+raw,page+'\n'+raw+'\n5\t1\tBROKEN']){
+ assert.deepEqual(after.geometricBusinessFields(text,tsv,800,600),[]);count++;
+}
+for(const [name,t,r,n] of cases){
+ assert.equal(after.geometricBusinessFields(t,page+'\n'+make(r).split('\n').slice(1).join('\n'),800,600).length,n,'native '+name);count++;
+}
+console.log('PASS 25 native TSV role checks including 17 existing positive and negative geometric scenarios');
