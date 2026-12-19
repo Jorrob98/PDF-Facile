@@ -1,4 +1,4 @@
-name: DocFix Windows repeated ONNX ownership and live CSS parity (no publication)
+name: DocFix Windows four-profile real OCR and structured field QA (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,20 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '45b90aacd476f04e490daf25feb38ba3c5948e51'
+          ref: '3a496fb4ada8feb41d724a5198ca4dd3ddaeaf80'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and CPU-only vendor regressions
+      - name: Verify pinned laboratory source and changed OCR field regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '45b90aacd476f04e490daf25feb38ba3c5948e51'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'ff28a993abba35b7e2a7f1b2d54cb712d69b2094'){throw 'DocFix tree changed'}
-          node qa-neural-borders-v2.cjs
-          if($LASTEXITCODE -ne 0){throw 'CPU vendor regression failed'}
+          if((git rev-parse HEAD) -ne '3a496fb4ada8feb41d724a5198ca4dd3ddaeaf80'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'b90d671c17e95c8d095fb1350e6806c2e4b0df53'){throw 'DocFix tree changed'}
+          node qa-ocr-fields-178.cjs
+          if($LASTEXITCODE -ne 0){throw 'OCR field regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -46,38 +46,19 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Compare repeated ONNX inference baseline and candidate
+      - name: Run actual local bilingual OCR on four synthetic document profiles
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
           node ../group-qa/prepare.cjs
           if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          $file='app/docfix-neural-edges.js'
-          $opt=Get-Content $file -Raw
-          $baseline=git show 35ad165acd964af89099a32d302c4e04f1ba322f:docfix-build/app/docfix-neural-edges.js
-          if($LASTEXITCODE -ne 0){throw 'Baseline unavailable'}
-          $baseline=($baseline -join "`n")+"`n"
-          $utf8=[Text.UTF8Encoding]::new($false)
-          function Run-Trial($name){
-            $out=Join-Path $env:RUNNER_TEMP "$name.stdout"
-            $err=Join-Path $env:RUNNER_TEMP "$name.stderr"
-            $profile=Join-Path $env:RUNNER_TEMP "$name-profile"
-            $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
-            $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
-            $p.Refresh()
-            $raw=Get-Content $out,$err -ErrorAction SilentlyContinue
-            $raw | Write-Host
-            $result=@($raw | Where-Object {$_ -match 'WINDOWS_AB_RESULT \{'})
-            if($p.ExitCode -ne 0 -or $result.Count -ne 1 -or ($raw -match 'WINDOWS_AB_FAIL')){throw "Trial failed: $name"}
-            $data=($result[0] -replace '^.*WINDOWS_AB_RESULT ','') | ConvertFrom-Json
-            Write-Host "TRIAL $name elapsedMs=$($data.elapsedMs)"
-            return $data
-          }
-          $fullPath=Join-Path $PWD.Path $file
-          [IO.File]::WriteAllText($fullPath,$baseline,$utf8)
-          $before=Run-Trial 'baseline'
-          [IO.File]::WriteAllText($fullPath,$opt,$utf8)
-          $after=Run-Trial 'optimized'
-          if(($before.expected | ConvertTo-Json -Depth 20 -Compress) -cne ($after.expected | ConvertTo-Json -Depth 20 -Compress) -or $before.nonNull -ne $after.nonNull){throw 'Neural proposal changed'}
-          Write-Host "ONNX_OWNERSHIP_PARITY_PASS before=$($before.elapsedMs) after=$($after.elapsedMs)"
+          $out=Join-Path $env:RUNNER_TEMP 'ocr.stdout'
+          $err=Join-Path $env:RUNNER_TEMP 'ocr.stderr'
+          $profile=Join-Path $env:RUNNER_TEMP 'ocr-profile'
+          $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
+          $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
+          $p.Refresh()
+          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual OCR benchmark failed'}

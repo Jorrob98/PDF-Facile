@@ -1,36 +1,35 @@
 'use strict';
 module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const ai=window.DocFixNeuralEdges;
- check((await ai.selfTest()).ok,'Initial ONNX self-test failed');
- const c=document.createElement('canvas');c.width=640;c.height=400;
- const g=c.getContext('2d',{alpha:false});g.fillStyle='#374151';g.fillRect(0,0,640,400);g.fillStyle='#f8fafc';g.fillRect(80,48,480,304);g.fillStyle='#1f2937';g.font='25px Arial';g.fillText('FACSIMILE - DOCUMENTO DI PROVA',100,95);
- for(let i=0;i<8;i++)g.fillRect(100,120+i*24,380-i*15,8);
- const rough=[{x:80/640,y:48/400},{x:560/640,y:48/400},{x:560/640,y:352/400},{x:80/640,y:352/400}];
- const before=await crypto.subtle.digest('SHA-256',g.getImageData(0,0,640,400).data);
- const expected=await ai.propose(c,rough,{format:'card'});
- const samples=[],start=performance.now();let nonNull=0;
- try{
-  for(let i=0;i<40;i++){
-   const actual=await ai.propose(c,rough,{format:'card'});
-   check(JSON.stringify(actual)===JSON.stringify(expected),'Repeated neural proposal changed');
-   if(actual)nonNull++;
-   const test=await ai.selfTest();check(test.ok&&test.tensorLength>=65536,'Repeated self-test failed');
-   if((i+1)%10===0)samples.push({iterations:i+1,ms:Math.round(performance.now()-start),heap:performance.memory?.usedJSHeapSize??null});
+ const api=window.__DocFixOCRQA,base='TSTXXX90A01Z999';
+ const cf=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ',c=>base+c).find(api.cfValid);check(cf,'Fixture checksum failed');
+ const checkDigit=s=>String([...s].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?Number(c):c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10);
+ const number='XX1234567',birth='900101',expiry='301231',a='I<ITA'+number+checkDigit(number)+'<'.repeat(15),pre=birth+checkDigit(birth)+'M'+expiry+checkDigit(expiry)+'ITA'+'<'.repeat(11);
+ const mrz=[a,pre+checkDigit(a.slice(5)+pre.slice(0,7)+pre.slice(8,15)+pre.slice(18,29)),'TEST<<ESEMPIO'.padEnd(30,'<')];
+ const fixtures=[
+ {kind:'patente',hint:{type:'licence',side:'fronte'},lines:['FACSIMILE - PATENTE DI GUIDA','1. ESEMPIO','2. PROVA','4a. 29.02.2024','4b. 28.02.2034','5. ZZ0000000'],expected:{'Cognome (1)':'ESEMPIO','Nome (2)':'PROVA','Rilascio patente (4a)':'29/02/2024','Scadenza patente (4b)':'28/02/2034','Numero patente (5)':'ZZ0000000'}},
+ {kind:'libretto',hint:{type:'registration'},lines:['FACSIMILE - CARTA DI CIRCOLAZIONE','(A) ZZ123ZZ','(B) 01/03/2020','(E) ZZZ00000000000001'],expected:{'Targa (A)':'ZZ123ZZ','Prima immatricolazione (B)':'01/03/2020','Telaio (E)':'ZZZ00000000000001'}},
+ {kind:'CF',hint:{type:'cf'},lines:['FACSIMILE - TESSERA SANITARIA','CODICE FISCALE: '+cf],expected:{CF:cf}},
+ {kind:'CIE',hint:{type:'id-td1'},lines:['FACSIMILE - CARTA DI IDENTITA',...mrz],expected:{MRZ:number}}
+ ];
+ const report=[],started=performance.now();
+ await withLandscapeReader(async read=>{
+  for(const f of fixtures){
+   const c=document.createElement('canvas');c.width=1500;c.height=100+f.lines.length*72;
+   const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#111';g.font='46px monospace';f.lines.forEach((s,i)=>g.fillText(s,32,65+i*72));
+   const contrast=document.createElement('canvas');contrast.width=c.width;contrast.height=c.height;const q=contrast.getContext('2d',{alpha:false});q.filter='grayscale(1) contrast(1.45)';q.drawImage(c,0,0);
+   try{
+    const rows=[{name:'natural',...await read(c,'6')},{name:'contrast',...await read(contrast,'11')}],errors=[],found={};
+    if(f.kind==='CF'){const values=rows.map(r=>api.fiscalCandidates(r.text));if(values.every(v=>v.length===1&&v[0]===values[0][0]))found.CF=values[0][0];}
+    else if(f.kind==='CIE'){const values=rows.map(r=>api.validatedTD1(r.text));if(values.every(v=>v&&JSON.stringify(v)===JSON.stringify(values[0])))found.MRZ=values[0].number;}
+    else for(const z of api.codedFieldConsensus(rows,f.hint,errors))found[z.name]=z.value;
+    const matched=Object.keys(f.expected).filter(k=>found[k]===f.expected[k]).length;
+    const wrong=Object.keys(found).filter(k=>found[k]!==f.expected[k]).length;
+    report.push({kind:f.kind,expected:Object.keys(f.expected).length,matched,wrong,confidence:rows.map(r=>r.confidence),errors,missing:Object.keys(f.expected).filter(k=>found[k]!==f.expected[k])});
+   }finally{contrast.width=contrast.height=c.width=c.height=1;}
   }
-  const after=await crypto.subtle.digest('SHA-256',g.getImageData(0,0,640,400).data);
-  check(new Uint8Array(before).every((v,i)=>v===new Uint8Array(after)[i]),'Original mutated');
-  // Exercise actual CSS rules in the running browser, without import/export.
-  const bodyHad=document.body.classList.contains('has-document'),workspace=$('workspace');
-  const previousHidden=workspace.hidden,card=document.createElement('article');
-  card.className='page-card needs-check';const tag=document.createElement('span');tag.className='tag warning';tag.textContent='Bordi da verificare';card.append(tag);
-  const preview=document.createElement('button');preview.className='preview';const img=document.createElement('img');preview.append(img);card.append(preview);workspace.append(card);document.body.classList.add('has-document');workspace.hidden=false;
-  try{
-   const tagStyle=getComputedStyle(tag),cardStyle=getComputedStyle(card),imageStyle=getComputedStyle(img);
-   check(tagStyle.color==='rgb(121, 71, 7)','Warning color mismatch '+tagStyle.color);
-   check(cardStyle.borderTopColor==='rgb(214, 166, 74)','Review border mismatch '+cardStyle.borderTopColor);
-   check(imageStyle.objectFit==='contain','Thumbnail not contained');
-   return {scope:'40 repeated real ONNX proposals and self-tests, synthetic card; heap snapshots not peak; computed CSS only',samples,nonNull,expected,originalPreserved:true,ui:{warning:tagStyle.color,border:cardStyle.borderTopColor,objectFit:imageStyle.objectFit},elapsedMs:Math.round(performance.now()-start)};
-  }finally{card.remove();workspace.hidden=previousHidden;if(!bodyHad)document.body.classList.remove('has-document');}
- }finally{c.width=c.height=1;}
+ });
+ check(report.length===4,'Missing fixture');
+ check(report.every(r=>r.wrong===0),'False structured value on synthetic fixture');
+ return {scope:'real bundled Italian/English Tesseract; 4 synthetic text facsimiles, not real photographs; two passes; actual production parsing functions extracted unchanged; hints fixed by fixture',report,matched:report.reduce((n,r)=>n+r.matched,0),expected:report.reduce((n,r)=>n+r.expected,0),elapsedMs:Math.round(performance.now()-started)};
 };
