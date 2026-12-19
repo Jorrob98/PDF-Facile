@@ -1,4 +1,4 @@
-name: DocFix Windows orientation and slim ONNX parity (no publication)
+name: DocFix Windows slim installer validation (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   panel:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         shell: pwsh
@@ -21,20 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'e71257f6ff98599cab0ea112a9f3ec8401f20188'
+          ref: '102cdd617280a2e64601a12d6607cc192991f02e'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed OCR regressions
+      - name: Verify pinned laboratory source and CPU-only vendor regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'e71257f6ff98599cab0ea112a9f3ec8401f20188'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'b350a7aee33669f415765b7235c1a1c4fe0052ea'){throw 'DocFix tree changed'}
-          node qa-directional-ocr-173.cjs
-          if($LASTEXITCODE -ne 0){throw 'Orientation regression failed'}
+          if((git rev-parse HEAD) -ne '102cdd617280a2e64601a12d6607cc192991f02e'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '67c31ca5c39ca8cf9fee1dbee9f7f0ad1a33c8f7'){throw 'DocFix tree changed'}
+          node qa-neural-borders-v2.cjs
+          if($LASTEXITCODE -ne 0){throw 'CPU vendor regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
         run: |
           npm install --no-audit --no-fund
@@ -46,54 +46,40 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Compare original orientation, optimized orientation and CPU-only ONNX
+      - name: Validate slim packaged vendor and compile installer without publication
+        run: |
+          $ErrorActionPreference='Stop'
+          $ml='app/vendor/docfix-ml'
+          if(@(Get-ChildItem $ml -File | Where-Object {$_.Name -match '\.jsep\.'}).Count -ne 0){throw 'JSEP retained'}
+          if((Get-FileHash "$ml/ort.min.js").Hash -ne (Get-FileHash 'node_modules/onnxruntime-web/dist/ort.wasm.min.js').Hash){throw 'CPU bundle mismatch'}
+          $bytes=(Get-ChildItem $ml -File | Measure-Object Length -Sum).Sum
+          if($bytes -ne 16099020){throw "Unexpected CPU vendor size: $bytes"}
+          Write-Host "SLIM_VENDOR_PASS bytes=$bytes"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='1.9.98';p.build.win.artifactName='DocFix_Setup_1.9.98.exe';fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
+          if($LASTEXITCODE -ne 0){throw 'Version stamp failed'}
+          npm run dist
+          if($LASTEXITCODE -ne 0){throw 'Build failed'}
+          $installer='dist/DocFix_Setup_1.9.98.exe'
+          if(!(Test-Path $installer)){throw 'Installer missing'}
+          $asar='dist/win-unpacked/resources/app.asar'
+          if(!(Test-Path $asar)){throw 'ASAR missing'}
+          $size=(Get-Item $installer).Length
+          $sig=(Get-AuthenticodeSignature $installer).Status
+          Write-Host "SLIM_INSTALLER_RESULT bytes=$size asarBytes=$((Get-Item $asar).Length) signature=$sig sha256=$((Get-FileHash $installer -Algorithm SHA256).Hash)"
+          if($size -ge 181508380){throw 'Installer did not shrink versus prior candidate'}
+      - name: Validate actual new vendor runtime in disposable Electron checkout
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
           node ../group-qa/prepare.cjs
           if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          $orientation='app/docfix-landscape-orientation.js'
-          $opt=Get-Content $orientation -Raw
-          $baseline=git show 37be4b5dac6fd65ea5f7a6a4ff92ba0ecc9d01c1:docfix-build/app/docfix-landscape-orientation.js
-          if($LASTEXITCODE -ne 0){throw 'Baseline unavailable'}
-          $baseline=($baseline -join "`n")+"`n"
-          $utf8=[Text.UTF8Encoding]::new($false)
-          function Run-Trial($name){
-            $out=Join-Path $env:RUNNER_TEMP "$name.stdout"
-            $err=Join-Path $env:RUNNER_TEMP "$name.stderr"
-            $profile=Join-Path $env:RUNNER_TEMP "$name-profile"
-            $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
-            $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
-            $p.Refresh()
-            $raw=Get-Content $out,$err -ErrorAction SilentlyContinue
-            $raw | Write-Host
-            $result=@($raw | Where-Object {$_ -match 'WINDOWS_AB_RESULT \{'})
-            if($p.ExitCode -ne 0 -or $result.Count -ne 1 -or ($raw -match 'WINDOWS_AB_FAIL')){throw "Trial failed: $name"}
-            $data=($result[0] -replace '^.*WINDOWS_AB_RESULT ','') | ConvertFrom-Json
-            Write-Host "TRIAL $name importMs=$($data.importMs)"
-            return $data
-          }
-          $fullPath=Join-Path $PWD.Path $orientation
-          [IO.File]::WriteAllText($fullPath,$baseline,$utf8)
-          $before=Run-Trial 'baseline'
-          [IO.File]::WriteAllText($fullPath,$opt,$utf8)
-          $after=Run-Trial 'optimized'
-          $a=$before.rows | ConvertTo-Json -Depth 20 -Compress
-          $b=$after.rows | ConvertTo-Json -Depth 20 -Compress
-          if($a -cne $b){throw 'Orientation or crop pixels changed'}
-          Write-Host "ORIENTATION_PARITY_PASS before=$($before.importMs) after=$($after.importMs)"
-          $ml='app/vendor/docfix-ml'
-          $beforeBytes=(Get-ChildItem $ml -File | Measure-Object Length -Sum).Sum
-          $cpuJs='node_modules/onnxruntime-web/dist/ort.wasm.min.js'
-          if(!(Test-Path $cpuJs)){throw 'Pinned CPU-only runtime bundle unavailable'}
-          Copy-Item $cpuJs "$ml/ort.min.js" -Force
-          $jsep=@(Get-ChildItem $ml -File | Where-Object {$_.Name -match '\.jsep\.'})
-          if($jsep.Count -eq 0){throw 'Expected JSEP files missing'}
-          $jsep | Remove-Item -Force
-          $afterBytes=(Get-ChildItem $ml -File | Measure-Object Length -Sum).Sum
-          $slim=Run-Trial 'slim'
-          $c=$slim.rows | ConvertTo-Json -Depth 20 -Compress
-          if($b -cne $c){throw 'Slim ONNX changed orientation or crop pixels'}
-          if($afterBytes -ge $beforeBytes){throw 'Slim runtime not smaller'}
-          Write-Host "SLIM_ONNX_PARITY_PASS beforeBytes=$beforeBytes afterBytes=$afterBytes savedBytes=$($beforeBytes-$afterBytes)"
+          $out=Join-Path $env:RUNNER_TEMP 'slim.stdout'
+          $err=Join-Path $env:RUNNER_TEMP 'slim.stderr'
+          $profile=Join-Path $env:RUNNER_TEMP 'slim-profile'
+          $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
+          $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
+          $p.Refresh()
+          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
+          Write-Host $raw
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual runtime failed'}
