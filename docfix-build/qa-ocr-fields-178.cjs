@@ -31,3 +31,26 @@ assert.deepEqual(f.businessFields('VENDITORE: ESEMPIO A\nVENDITORE: ESEMPIO B'),
 assert.deepEqual(f.businessFields('ESEMPIO A\nESEMPIO B'),[]);
 assert.ok(src.includes('validatedFields(final.text,result.documentHint)'));
 console.log('PASS 128 omocodia variants, checksum rejection, strict TD1 and explicit role extraction');
+
+const coded=new Function(clip('function codedFieldConsensus(','function td1Fields(')+';return codedFieldConsensus;')();
+const p=(name,text,confidence=95)=>({name,text,confidence}),lic={type:'licence',side:'fronte'},du={type:'du'};
+const license='1. ESEMPIO\n2. PROVA\n4a. 29.02.2024\n4b. 28.02.2034\n5. ZZ0000000';
+const vehicle='(A) ZZ123ZZ\n(B) 01/03/2020\n(E) ZZZ00000000000001';
+const pair=(text,other=text)=>[p('natural',text),p('contrast',other)];
+const get=(rows,h,errors=[])=>coded(rows,h,errors).map(f=>[f.name,f.value,f.source]);
+assert.equal(get(pair(license),lic).length,5);
+assert.equal(get(pair(vehicle),du).length,3);
+assert.equal(get(pair(vehicle),{type:'registration'}).length,3);
+for(const hint of [{type:'cie'},{type:'cf'},{type:'licence',side:'retro'},{type:'licence',side:null},{type:null}])assert.deepEqual(get(pair(license),hint),[]);
+assert.deepEqual(get([p('natural',license)],lic),[]);
+assert.deepEqual(get([p('natural',license),p('natural',license)],lic),[]);
+assert.deepEqual(get([p('natural',license),p('contrast',license,79)],lic),[]);
+assert.deepEqual(get(pair('4a. 29.02.2023\n4b. 31.04.2034\n4d. ZZ0000000\n5. NESSUNNUMERO'),lic),[]);
+assert.deepEqual(get(pair('(E) ZZZ0000000000000I\n(A) 1234567\n(B) 31.11.2020'),du),[]);
+const errors=[];const conflict=get([...pair(vehicle),p('bw','(A) ZZ999ZZ',40)],du,errors);
+assert.equal(conflict.length,2);assert.equal(errors.length,1);
+assert.deepEqual(get(pair('1. ESEMPIO\n1. PROVA'),lic),[]);
+assert.deepEqual(get(pair('NOTE (A) ZZ123ZZ\n(A.1) ZZ123ZZ\n(E) ZZZ00000000000001 EXTRA'),du),[]);
+assert.equal(get(pair('4a. 29-02-2024','4A: 29/02/2024'),lic)[0][1],'29/02/2024');
+assert.ok(src.includes('codedFieldConsensus(local.results,result.documentHint,errors)'));
+console.log('PASS 17 harmonised-field scenarios: strict document profile, two-pass agreement, date validity and conflict veto');

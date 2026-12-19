@@ -838,6 +838,49 @@ function consensusFiscalFields(results,hint){
  const cf=[...all][0];
  return (votes.get(cf)?.size||0)>=2?[{name:'Codice fiscale (controllo formale)',value:cf,confidence:.90,source:'cf-consensus'}]:[];
 }
+// Harmonised printed field codes, display-only. Require exact agreement
+// across two distinct preprocessing passes; a contradictory valid candidate
+// (even at low confidence) vetoes that field. Never infer from page order.
+function codedFieldConsensus(results,hint,errors=[]){
+ const license=hint?.type==='licence'&&hint.side==='fronte',vehicle=['du','registration'].includes(hint?.type);
+ if(!license&&!vehicle)return [];
+ const date=v=>{
+  const m=/^(\d{2})[./-](\d{2})[./-]((?:19|20)\d{2})$/.exec(v);
+  if(!m)return null;
+  const d=new Date(Date.UTC(+m[3],+m[2]-1,+m[1]));
+  return d.getUTCFullYear()===+m[3]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[1]?m[1]+'/'+m[2]+'/'+m[3]:null;
+ };
+ const name=v=>/^[\p{L}][\p{L} '\u2019-]{1,70}$/u.test(v)?v.toUpperCase():null;
+ const id=v=>/^[A-Z0-9]{7,16}$/.test(v)&&/[0-9]/.test(v)?v:null;
+ const vin=v=>/^[A-HJ-NPR-Z0-9]{17}$/.test(v)&&/[0-9]/.test(v)?v:null;
+ const plate=v=>/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(v.replace(/ /g,''))?v.replace(/ /g,''):null;
+ const rules=license?[
+  ['Cognome (1)',/^1[.):]\s*(.+)$/i,name],['Nome (2)',/^2[.):]\s*(.+)$/i,name],
+  ['Rilascio patente (4a)',/^4\s*A[.):]?\s+(.+)$/i,date],['Scadenza patente (4b)',/^4\s*B[.):]?\s+(.+)$/i,date],
+  ['Numero patente (5)',/^5[.):]\s*(.+)$/i,id]
+ ]:[
+  ['Targa (A)',/^(?:\(A\)|A[.:])\s*(.+)$/i,plate],
+  ['Prima immatricolazione (B)',/^(?:\(B\)|B[.:])\s*(.+)$/i,date],
+  ['Telaio (E)',/^(?:\(E\)|E[.:])\s*(.+)$/i,vin]
+ ];
+ const out=[];
+ for(const [label,re,validate] of rules){
+  const values=new Set(),votes=new Map();
+  for(const r of results||[]){
+   const local=new Set();
+   for(const line of String(r?.text||'').split(/\r?\n/)){
+    const match=re.exec(line.trim());if(!match)continue;
+    const value=validate(match[1].trim().replace(/ +/g,' ').toUpperCase());
+    if(value){local.add(value);values.add(value);}
+   }
+   if(local.size!==1||typeof r.name!=='string'||!r.name||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
+   const value=[...local][0];if(!votes.has(value))votes.set(value,new Set());votes.get(value).add(r.name);
+  }
+  if(values.size>1){errors.push(label+': letture discordanti; verificare il documento originale.');continue;}
+  if(values.size===1){const value=[...values][0];if((votes.get(value)?.size||0)>=2)out.push({name:label,value,confidence:.68,source:'ocr-coded-consensus'});}
+ }
+ return out;
+}
 function td1Fields(m){
  return m?[{name:'Numero documento (MRZ verificata)',value:m.number,confidence:.90,source:'mrz-check-digits'},
  {name:'Nascita (MRZ AAMMGG)',value:m.birth,confidence:.90,source:'mrz-check-digits'},
@@ -928,6 +971,7 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
   if(!current())return;
   result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m);
   result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
+  result.structuredFields=mergeDisplayFields(result.structuredFields,codedFieldConsensus(local.results,result.documentHint,errors));
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
   if(reviewLocal){
    result.localReview=await readLocalReview(entry.processed,result.text,current);
