@@ -1,4 +1,4 @@
-name: DocFix Windows calendar guards and isolated LSTM comparison (no publication)
+name: DocFix Windows OCR allocation, licence review and UI (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'bc12c8606bd24a842631e7d22339aa74de0bd51e'
+          ref: 'd12298ea9116f8c6d783e4530b2dfc280bb5f4c8'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and CF and MRZ calendar regressions
+      - name: Verify pinned laboratory source and OCR allocation and presentation regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'bc12c8606bd24a842631e7d22339aa74de0bd51e'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'a7aec3c292860628184149bb1bf2f1c7ffdf20b2'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne 'd12298ea9116f8c6d783e4530b2dfc280bb5f4c8'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'feae1722e1aa7ac134a0915df3b35fe00612a3b2'){throw 'DocFix tree changed'}
+          node qa-ocr-memory-173.cjs
+          if($LASTEXITCODE -ne 0){throw 'OCR allocation regression failed'}
           node qa-ocr-fields-178.cjs
           if($LASTEXITCODE -ne 0){throw 'OCR review regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
@@ -47,13 +49,30 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Compare legacy-capable and LSTM-only OCR in isolated Electron processes
+      - name: Inspect exact Italian traineddata configuration without modification
+        run: |
+          $ErrorActionPreference='Stop'
+          @'
+          const fs=require('node:fs'),zlib=require('node:zlib'),crypto=require('node:crypto');
+          for(const lang of ['ita','eng']){
+            const p='app/vendor/tessdata/'+lang+'.traineddata.gz',raw=fs.readFileSync(p),b=zlib.gunzipSync(raw),n=b.readInt32LE(0);
+            if(n<1||n>128||b.length<4+8*n)throw Error('Unexpected traineddata header');
+            const off=Array.from({length:n},(_,i)=>Number(b.readBigInt64LE(4+i*8)));
+            if(off.some(x=>x!==-1&&(!Number.isSafeInteger(x)||x<4+8*n||x>=b.length)))throw Error('Invalid traineddata component offset');
+            const configStart=off[0],end=off.filter(x=>x>configStart).sort((a,b)=>a-b)[0]??b.length;
+            const config=configStart<0?null:b.subarray(configStart,end).toString('utf8');
+            console.log('TRAINEDDATA_CONFIG '+JSON.stringify({lang,compressedBytes:raw.length,sha256:crypto.createHash('sha256').update(raw).digest('hex'),components:n,config:config?.slice(0,12000)??null}));
+          }
+          for(const n of fs.readdirSync('app/vendor/tesseract-core'))console.log('OCR_CORE_SIZE '+n+' '+fs.statSync('app/vendor/tesseract-core/'+n).size);
+          '@ | node
+          if($LASTEXITCODE -ne 0){throw 'Traineddata diagnostic failed'}
+      - name: Verify licence review and live OCR result presentation
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
           node ../group-qa/prepare.cjs
           if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          foreach($mode in @('legacy','lstm')){
+          foreach($mode in @('legacy')){
             $out=Join-Path $env:RUNNER_TEMP "$mode.stdout"
             $err=Join-Path $env:RUNNER_TEMP "$mode.stderr"
             $profile=Join-Path $env:RUNNER_TEMP "$mode-profile"
