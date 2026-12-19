@@ -62,3 +62,29 @@ console.log('PASS 38 overlap fail-closed checks including missing, invalid, inco
  assert.ok(src.includes('i!==j&&!(polygon(x.quad,y.quad).contain<=.025)'));
  window.DocFixOpenCV.overlap=original;
  console.log('PASS 6 unknown-containment checks, including positive containment consumers');
+
+ // Exercise the new gate both as a pure check and through the real proposal paths.
+ const evidence=new Function('safe',extract(' const contourEvidence=',' function cyclicAlign(')+';return contourEvidence;')(()=>true);
+ const invalidFamilies=[undefined,null,[],['gradient'],['gradient','gradient'],['unknown','gradient'],['unknown','other'],'gradient',Array(2),[null,'luminance']];
+ for(const methods of invalidFamilies)assert.equal(evidence({quad:q,methods}),false);
+ for(const methods of [['gradient','luminance'],['gradient','chromatic'],['luminance','chromatic'],['gradient','gradient','luminance']])assert.equal(evidence({quad:q,methods}),true);
+ async function verifyContourPaths(){
+  const source={width:1200,height:900};
+  let alloc=0,live=0,detectCalls=0,inferCalls=0;
+  const doc={createElement(){alloc++;live++;let w=0,h=0,freed=false;return {get width(){return w},set width(v){w=v;if(v===1&&!freed){freed=true;live--;}},get height(){return h},set height(v){h=v},getContext(){return {drawImage(){},getImageData(){return {data:new Uint8Array(4)}}}}};}};
+  const win={DocFixOpenCV:{overlap},DocFixNeuralEdges:{orderPoints:x=>x||null,validQuad:()=>true,propose:async()=>{inferCalls++;return {quad:q,confidence:.7}}},DocFixQuadAudit:{inspectRGBA:()=>null}};
+  new Function('window','document',src)(win,doc);
+  const a=win.DocFixVisionSupervisor,regions=[first,second];
+  for(const methods of invalidFamilies){
+   alloc=0;live=0;detectCalls=0;inferCalls=0;
+   win.DocFixOpenCV.detect=async()=>[{quad:q,methods}];
+   assert.equal(await a.propose(source),null);assert.equal(alloc,0);
+   const preview=await a.propose(source,null,{allowProvisionalFallback:true});
+   assert.ok(preview?.needsReview&&preview.physicallyVerified===false&&!preview.agreement);
+   assert.equal(await a.proposeGroup(source,regions),null);assert.equal(alloc,0);
+   win.DocFixOpenCV.detect=async()=>++detectCalls===1?[]:[{quad:first.quad,methods}];
+   assert.equal(await a.proposeGroup(source,regions),null);assert.equal(alloc,1);assert.equal(live,0);
+  }
+  console.log('PASS 14 family evidence cases and 40 native supervisor path scenarios; no automatic approval');
+ }
+ verifyContourPaths().catch(e=>{console.error(e);process.exitCode=1;});

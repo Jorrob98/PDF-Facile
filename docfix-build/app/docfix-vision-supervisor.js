@@ -25,6 +25,8 @@
   return q.every((p,i)=>{const a=q[(i+1)%4],b=q[(i+2)%4];return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x)>1e-7;});
  }
  const validSize=(w,h)=>Number.isFinite(w)&&Number.isFinite(h)&&w>=65&&h>=65;
+ // A missing list, duplicate method or unrecognised family is not consensus.
+ const contourEvidence=c=>safe(c?.quad)&&Array.isArray(c.methods)&&new Set(c.methods.filter(m=>['gradient','luminance','chromatic'].includes(m))).size>=2;
  function cyclicAlign(q,reference,w,h){
   let best=null,score=Infinity;
   for(let i=0;i<4;i++){const p=q.slice(i).concat(q.slice(0,i)),cost=p.reduce((s,z,j)=>s+dist(z,reference[j],w,h)**2,0);
@@ -110,7 +112,7 @@
    const neural=order(n?.quad);if(!safe(neural)||rough&&!safe(seed))return fallback();
    if(!seed){
     const group=await window.DocFixOpenCV?.detect?.(source);
-    if(group?.length!==1||group[0].methods?.length<2)return fallback();
+    if(!Array.isArray(group)||group.length!==1||!contourEvidence(group[0]))return fallback();
     seed=order(group[0].quad);
    }
    if(!compatible(seed,neural,source.width,source.height))return fallback();
@@ -148,7 +150,7 @@
   try{
    const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,x0,y0,sw,sh,0,0,c.width,c.height);
    const candidates=await window.DocFixOpenCV?.detect?.(c)||[];
-   if(candidates.length!==1||candidates[0].methods?.length<2)return null;
+   if(!Array.isArray(candidates)||candidates.length!==1||!contourEvidence(candidates[0]))return null;
    const candidate={...candidates[0],quad:candidates[0].quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))};
    return (compatible(q,candidate.quad,w,h)||reviewOnly&&safe(candidate.quad)&&polygon(q,candidate.quad).contain>=.95)?candidate:null;
   }finally{c.width=c.height=1;}
@@ -159,7 +161,7 @@
  // absence of neural consensus MUST NOT grant automatic export approval.
  function provisionalDenseGroup(contours,regions,w,h){
   if(!validSize(w,h)||!Array.isArray(contours)||!Array.isArray(regions)||regions.length<4||regions.length>10||contours.length!==regions.length)return null;
-  if(Array.from(contours).some(c=>!safe(c?.quad)||shortest(c.quad,w,h)<65||!Array.isArray(c.methods)||new Set(c.methods.filter(m=>['gradient','luminance','chromatic'].includes(m))).size<2))return null;
+  if(Array.from(contours).some(c=>!contourEvidence(c)||shortest(c.quad,w,h)<65))return null;
   if(Array.from(regions).some(r=>!safe(r?.quad)||!Array.isArray(r.methods)||!r.methods.includes('independent-regions')||!r.methods.includes('consensus')))return null;
   const disjoint=g=>g.every((a,i)=>g.every((b,j)=>i===j||polygon(a.quad,b.quad).contain<=.005));
   if(!disjoint(contours)||!disjoint(regions))return null;
@@ -222,6 +224,8 @@
    // texture/ink and backdrop. Neither a count vote nor repeated thresholds
    // alone are sufficient. Require neural + source-pixel support per ROI.
    const contours=await window.DocFixOpenCV?.detect?.(source)||[];
+   // Do not discard invalid global candidates and silently retry selected ROIs.
+   if(!Array.isArray(contours)||Array.from(contours).some(c=>!contourEvidence(c)))return null;
    let provisional=allowDenseProvisional?provisionalDenseGroup(contours,regions,source.width,source.height):null;
    let pairs=matchGroups(contours,regions,source.width,source.height);
    if(!pairs){
