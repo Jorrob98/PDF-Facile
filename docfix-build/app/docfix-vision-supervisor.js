@@ -8,7 +8,7 @@
  const order=q=>window.DocFixNeuralEdges?.orderPoints?.(q)||null;
  // Unknown overlap is not zero overlap. Veto malformed, unavailable or
  // inconsistent measurements both for matching and for disjointness.
- const invalidOverlap=Object.freeze({iou:0,contain:1});
+ const invalidOverlap=Object.freeze({iou:0,contain:NaN});
  function polygon(a,b){
   try{
    const p=window.DocFixOpenCV?.overlap?.(a,b),eps=1e-8;
@@ -242,7 +242,7 @@
     if(!refined?.agreement||!compatible(p.region.quad,refined.quad,source.width,source.height))return provisional;
     result.push({...refined,quad:order(refined.quad),needsReview:true,physicallyVerified:false});
    }
-   if(result.some((x,i)=>result.some((y,j)=>i!==j&&polygon(x.quad,y.quad).contain>.025)))return provisional;
+   if(result.some((x,i)=>result.some((y,j)=>i!==j&&!(polygon(x.quad,y.quad).contain<=.025))))return provisional;
    return result.sort((a,b)=>Math.abs(a.quad[0].y-b.quad[0].y)>.12?a.quad[0].y-b.quad[0].y:a.quad[0].x-b.quad[0].x);
   }catch{return null;}
  }

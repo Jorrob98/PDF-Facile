@@ -49,3 +49,16 @@ assert.equal(api.matchGroups([first,second],[second,first],1200,900),null);
 window.DocFixOpenCV.overlap=original;
 assert.ok(api.choose(q,q,audit(q),audit(b),1200,900)?.agreement);
 console.log('PASS 38 overlap fail-closed checks including missing, invalid, inconsistent and throwing geometry');
+
+ // Both low-overlap and high-containment consumers must reject unknown data.
+ const extract=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+ const probe=new Function('window',extract(' const invalidOverlap=',' const dist=')+';return polygon;')(window);
+ window.DocFixOpenCV.overlap=()=>({iou:NaN,contain:1});
+ const unknown=probe(q,b);
+ assert.equal(unknown.iou,0);assert.ok(Number.isNaN(unknown.contain));
+ assert.equal(unknown.contain<=.025,false);
+ assert.equal(unknown.contain>=.95,false);
+ assert.equal(!(unknown.contain<=.025),true);
+ assert.ok(src.includes('i!==j&&!(polygon(x.quad,y.quad).contain<=.025)'));
+ window.DocFixOpenCV.overlap=original;
+ console.log('PASS 6 unknown-containment checks, including positive containment consumers');
