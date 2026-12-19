@@ -109,3 +109,9 @@ testResources().catch(e=>{console.error(e);process.exitCode=1;});
  assert.ok(vendor.includes('originalSha256:italianModel.originalSha'));
  assert.ok(!vendor.includes("copy(ita,path.join(v,'tessdata','ita.traineddata.gz'))"));
  console.log('PASS pinned Italian model guard and provenance inventory');
+
+ // A prior cached Italian archive must not hide the corrected packaged asset.
+ for(const s of [html,fs.readFileSync(path.join(__dirname,'app','ocr-max.js'),'utf8'),fs.readFileSync(path.join(__dirname,'main.js'),'utf8')]){
+  assert.ok(/createWorker\(\['ita','eng'\],1,\{[\s\S]{0,100}cachePath:'docfix-ita-config-v1'/.test(s));
+ }
+ console.log('PASS three Italian OCR worker cache namespaces');

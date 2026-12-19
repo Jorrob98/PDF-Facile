@@ -193,7 +193,7 @@ async function runSelfTest(){
           script.onload=resolve;script.onerror=()=>reject(new Error('Tesseract locale assente'));
           document.head.appendChild(script);
         });}
-        const worker=await window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata'),gzip:true});
+        const worker=await window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,cachePath:'docfix-ita-config-v1',workerPath:abs('./vendor/tesseract/worker.min.js'),corePath:abs('./vendor/tesseract-core/'),langPath:abs('./vendor/tessdata'),gzip:true});
         const ocr=await worker.recognize(c);await worker.terminate();
         out.ocr=typeof ocr?.data?.text==='string'&&ocr.data.text.length>0;
         // A real-world-shaped synthetic office image: one full ID-1 card

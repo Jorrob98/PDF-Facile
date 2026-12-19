@@ -2375,7 +2375,7 @@ async function withLandscapeReader(use,session=null){
    if(!window.Tesseract)await script('./vendor/tesseract/tesseract.min.js');
    const url=p=>new URL(p,document.baseURI).href;
    s.starts++;
-   s.startup=window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true}).then(async w=>{if(s.closed){await w.terminate();throw Error('OCR locale scaduto');}s.worker=w;return w;});
+   s.startup=window.Tesseract.createWorker(['ita','eng'],1,{legacyCore:true,legacyLang:true,cachePath:'docfix-ita-config-v1',workerPath:url('./vendor/tesseract/worker.min.js'),corePath:url('./vendor/tesseract-core/'),langPath:url('./vendor/tessdata/'),gzip:true}).then(async w=>{if(s.closed){await w.terminate();throw Error('OCR locale scaduto');}s.worker=w;return w;});
   }
   const worker=await deadline(s.startup,12000);
   return await use(async(c,psm)=>{

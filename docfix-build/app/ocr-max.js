@@ -62,7 +62,7 @@ async function worker(){
  if(!workerPromise){const pending=startOcrWorker(async()=>{
   const T=await boundedOcr(loadTesseract,12000);
   return T.createWorker(['ita','eng'],1,{
-   legacyCore:true,legacyLang:true,
+   legacyCore:true,legacyLang:true,cachePath:'docfix-ita-config-v1',
    workerPath:abs('./vendor/tesseract/worker.min.js'),
    corePath:abs('./vendor/tesseract-core/'),
    langPath:abs('./vendor/tessdata/'),gzip:true
