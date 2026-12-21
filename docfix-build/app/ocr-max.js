@@ -510,10 +510,10 @@ function codedIdentifierZones(tsv,w,h){
  if(new Set(words.map(z=>z.page)).size===1){
   const validToken=z=>/^[A-Z0-9]{16}$/i.test(z.text)&&z.b-z.y>=6&&(z.r-z.x)/(z.b-z.y)>=3.5&&(z.r-z.x)/(z.b-z.y)<=20;
   const labels=[['CODICE','FISCALE'],['FISCAL','CODE'],['NUMERO','IDENTIFICAZIONE','PERSONALE']];
-  const emit=b=>{
+  const emit=(b,layout=null)=>{
    const pad=Math.max(2,Math.round((b.b-b.y)*.18)),x0=b.x-pad,y0=b.y-pad,x1=b.r+pad,y1=b.b+pad;
    if(x0<0||y0<0||x1>w||y1>h||words.some(z=>z!==b&&z.page===b.page&&z.x<x1&&z.r>x0&&z.y<y1&&z.b>y0))return;
-   out.push({kind:'fiscal',rect:[x0/w,y0/h,x1/w,y1/h]});
+   out.push({kind:'fiscal',rect:[x0/w,y0/h,x1/w,y1/h],...(layout==='ehic-6'?{layout,token:b.text.toUpperCase()}: {})});
   };
   // EHIC rear: fields 6 and 7 share a row. Recognize the complete,
   // numbered pair of labels, and isolate only the left-hand value below 6.
@@ -534,7 +534,7 @@ function codedIdentifierZones(tsv,w,h){
       a.concat(z).every(v=>Math.abs((v.y+v.b)-(l.t+l.b))<=height*1.5)){
     const eligible=words.filter(v=>validToken(v)&&v.y>=l.b&&v.y-l.b<=height*2&&
      Math.abs(v.x-l.l)<=height*2&&v.r<r.l-Math.max(2,height*.25)&&v.r-v.x<=r.l-l.l);
-    if(eligible.length===1)emit(eligible[0]);
+    if(eligible.length===1)emit(eligible[0],'ehic-6');
    }
   }
   for(const g of groups.values())for(const label of labels){
@@ -577,12 +577,23 @@ function codedZoneTarget(results,hint,fields){
  for(const r of results||[]){
   if(typeof r?.name!=='string'||!r.name.trim()||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
   const matches=(Array.isArray(r.codedZones)?r.codedZones:[]).filter(z=>z?.kind===kind&&Array.isArray(z.rect)&&z.rect.length===4&&z.rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&z.rect[2]>z.rect[0]&&z.rect[3]>z.rect[1]);
-  if(matches.length===1)anchors.push({name:r.name,rect:matches[0].rect});
+  if(matches.length===1)anchors.push({name:r.name.trim(),rect:matches[0].rect,layout:matches[0].layout,token:matches[0].token});
  }
  if(new Set(anchors.map(a=>a.name)).size<2)return null;
  const a=anchors[0].rect;
  const iou=(a,b)=>{const area=r=>(r[2]-r[0])*(r[3]-r[1]),i=Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));return i/(area(a)+area(b)-i);};
- if(anchors.some(b=>iou(a,b.rect)<.70))return null;
+ // A contrast pass may omit the ascender/descender padding of the
+ // same field. Permit a nested box only for the explicit EHIC 6/7 layout
+ // with identical checksum-valid tokens, not arbitrary nearby rectangles.
+ const nestedFiscal=(a,b)=>{
+  if(kind!=='fiscal'||observed.length!==1||a.layout!=='ehic-6'||b.layout!=='ehic-6'||a.token!==observed[0]||b.token!==observed[0]||!cfValid(a.token))return false;
+  const u=a.rect,v=b.rect,uw=u[2]-u[0],vw=v[2]-v[0],uh=u[3]-u[1],vh=v[3]-v[1];
+  const ix=Math.max(0,Math.min(u[2],v[2])-Math.max(u[0],v[0])),iy=Math.max(0,Math.min(u[3],v[3])-Math.max(u[1],v[1]));
+  return ix>=.98*Math.min(uw,vw)&&iy>=.98*Math.min(uh,vh)&&Math.min(uw,vw)>=.94*Math.max(uw,vw)&&
+   Math.min(uh,vh)>=.60*Math.max(uh,vh)&&Math.abs((u[0]+u[2])-(v[0]+v[2]))<=.04*Math.max(uw,vw)&&
+   Math.abs((u[1]+u[3])-(v[1]+v[3]))<=.30*Math.max(uh,vh);
+ };
+ if(anchors.some((x,i)=>anchors.slice(i+1).some(y=>iou(x.rect,y.rect)<.70&&!nestedFiscal(x,y))))return null;
  return {kind,name,...(kind==='fiscal'?{observed}:{}),rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
 }
 // The two independent zone reads are strictly review-only, including when

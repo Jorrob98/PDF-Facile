@@ -191,3 +191,21 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
   cols.replace('\t7\t322','\t7\t260')
  ])assert.deepEqual(zoneApi.codedIdentifierZones(bad,500,200),[]);
  console.log('PASS 9 EHIC numbered column geometry scenarios: isolated left value and strict neighbouring-field vetoes');
+
+ {
+ const large=[25/1800,298/650,443/1800,361/650],small=[28/1800,304/650,440/1800,347/650];
+ const pass=(name,rect,token=cf,layout='ehic-6',text=cf)=>({name,confidence:92,text,codedZones:[{kind:'fiscal',rect,layout,token}]});
+ const samples=[pass('natural',large),pass('contrast',small)];
+ const nested=zoneApi.codedZoneTarget(samples,{type:'cf',side:'retro'},[]);
+ assert.ok(nested);assert.deepEqual(nested.rect,large);assert.deepEqual(nested.observed,[cf]);
+ for(const alt of [
+  pass('contrast',small,otherCf),pass('contrast',small,cf,'unknown'),
+  pass('contrast',small,cf,'ehic-6',otherCf),
+  pass('contrast',[.015,.48,.244,.51]),pass('contrast',[.04,.468,.269,.534]),
+  pass('contrast',[.015,.51,.244,.575]),pass(' natural ',small)
+ ])assert.equal(zoneApi.codedZoneTarget([samples[0],alt],{type:'cf',side:'retro'},[]),null);
+ assert.equal(zoneApi.codedZoneTarget(samples,{type:'cf',side:'retro'},[{source:'cf-checksum'}]),null);
+ assert.equal(zoneApi.codedZoneTarget(samples.map(p=>({...p,text:'',codedZones:p.codedZones.map(z=>({...z,token:'INVALID'}))})),{type:'cf',side:'retro'},[]),null);
+ assert.equal(cx[0].layout,'ehic-6');assert.equal(cx[0].token,cf);
+ console.log('PASS nested EHIC bounding boxes: exact token, two independent names, strict containment and unchanged validated-field veto');
+ }
