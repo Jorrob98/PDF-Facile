@@ -38,6 +38,21 @@ function geometry(source,candidates){
  if(areaRatio>2.25)return {ok:false,reason:'dimensioni tra tessere incoerenti'};
  return {ok:true};
 }
+// Partial approval has stronger requirements than the established full-pair
+// path. A provisional detector flag cannot count as proof.
+function partialCards(original,candidates,result){
+ if(result.filter(Boolean).length!==1)return null;
+ const i=result.findIndex(Boolean),verified=result[i],before=bbox(candidates[i].quad),after=bbox(verified.quad);
+ const ai=rectArea(before),bi=rectArea(after),other=bbox(candidates[1-i].quad),p=verified.pairAuditSupport;
+ const intersection=(a,b)=>Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0))*Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0));
+ if(!Number.isFinite(bi)||bi<ai*.82||bi>ai*1.20||intersection(before,after)/Math.max(ai,bi)<.80||
+  intersection(after,other)>1e-8||p?.sidesOk!==4||!Array.isArray(p.coverage)||p.coverage.length!==4||
+  Array.from(p.coverage).some(v=>!Number.isFinite(v)||v<.83||v>1)||!Number.isFinite(p.strength)||p.strength<32||
+  !Number.isFinite(p.areaChange)||p.areaChange<.94||p.areaChange>1.10)return null;
+ const cards=candidates.map((c,j)=>j===i?verified:{...c,physicallyVerified:false});
+ if(!geometry(original,cards).ok)return null;
+ return cards.map(c=>{const {pairAuditSupport,...out}=c;return out;});
+}
 function verify(original,candidates){
  const scan=window.DocFixScanner,audit=window.DocFixQuadAudit;
  const shape=geometry(original,candidates);
@@ -51,7 +66,7 @@ function verify(original,candidates){
    if(test?.verified===true&&test.support?.sidesOk===4&&scan.validQuad(test.quad))
     return {...c,quad:test.quad,physicallyVerified:true,
      confidence:Math.min(1,Math.max(c.confidence||0,test.confidence||0)),
-     method:'two-cards / 4 physical edges'};
+     pairAuditSupport:test.support,method:'two-cards / 4 physical edges'};
    // Full-frame audit can miss a small card. Retry on a dedicated ROI at
    // higher effective resolution, but ONLY with four independent edges.
    // A colour match or an approximate location never counts as proof.
@@ -69,12 +84,15 @@ function verify(original,candidates){
       center.y<before.y0-.025||center.y>before.y1+.025)return null;
    return {...c,quad:restored.quad,physicallyVerified:true,
     confidence:Math.min(1,Math.max(c.confidence||0,restored.confidence||0)),
-    method:'two-cards / ROI with 4 physical edges'};
+    pairAuditSupport:restored.support,method:'two-cards / ROI with 4 physical edges'};
   });
-  if(result.some(x=>!x))return {verified:false,reason:'almeno una tessera senza quattro bordi confermati'};
+  if(result.some(x=>!x)){
+   const partial=partialCards(original,candidates,result);
+   return {verified:false,...(partial?{partialCards:partial}:{}),reason:partial?'una tessera verificata, l’altra da controllare':'almeno una tessera senza quattro bordi confermati'};
+  }
   const final=geometry(original,result);
   if(!final.ok)return {verified:false,reason:'bordi rifiniti non coerenti: '+final.reason};
-  return {verified:true,cards:result,reason:'due perimetri fisici indipendenti'};
+  return {verified:true,cards:result.map(c=>{const {pairAuditSupport,...out}=c;return out;}),reason:'due perimetri fisici indipendenti'};
  }catch(err){
   console.warn('DocFix: verifica geometria coppia non applicata',err);
   return {verified:false,reason:'controllo geometrico non riuscito'};

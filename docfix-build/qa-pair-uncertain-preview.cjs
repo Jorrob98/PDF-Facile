@@ -33,7 +33,7 @@ const invalid=extract({DocFixScanner:scanner,DocFixPairProof:{
 }})(original,pair);
 assert.equal(invalid.cards,null,'implausible paired geometry cannot be split');
 assert.equal(invalid.needsReview,true);
-assert.ok(source.includes("conservativeSegment:!!projection||uncertainPair"),
+assert.ok(source.includes("const conservativeSegment=!!projection||(uncertainPair&&!sourceVerified)"),
  'unverified pair must use conservative, source-first preview path');
 assert.ok(source.includes("fixed.manualPending=true;fixed.cropVerified=false;fixed.cropped=false;"),
  'uncertain pair cannot become export-ready automatically');
@@ -101,3 +101,10 @@ console.log('PASS conservative two-card padding: old verified margin retained, w
   console.log('PASS 6 actual normalization scenarios: protected region preserved, single warp, verified path unchanged and ordinary neural path retained');
  }
  protectedNormalization().catch(e=>{console.error(e);process.exitCode=1;});
+
+const mixed=extract({DocFixScanner:scanner,DocFixPairProof:{
+ verify:()=>({verified:false,partialCards:[{...pair[0],physicallyVerified:true},{...pair[1],physicallyVerified:false}],reason:'one proven'}),
+ geometry:()=>({ok:true})
+}})(original,pair);
+assert.equal(mixed.partialVerified,true);assert.equal(mixed.needsReview,true);assert.equal(mixed.cards[0].physicallyVerified,true);assert.equal(mixed.cards[1].physicallyVerified,false);
+console.log('PASS renderer retains individual verification without approving other card');

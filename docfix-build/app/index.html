@@ -2322,6 +2322,8 @@ function decideTwoUpProof(original,candidates){
  const verified=pair?.verify?.(original,candidates);
  if(verified?.verified===true&&verified.cards?.length===2)
   return {cards:verified.cards,needsReview:false,reason:'due perimetri fisici confermati'};
+ if(verified?.verified===false&&verified.partialCards?.length===2&&verified.partialCards.filter(c=>c.physicallyVerified===true).length===1)
+  return {cards:verified.partialCards,needsReview:true,partialVerified:true,reason:verified.reason};
  // Four corners are not proved, so do not label these as successful crops.
  // Still preserve the two independently located source regions as editable
  // previews if their basic proportions, sizes and separation are plausible.
@@ -3013,14 +3015,14 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
  // In precision mode, a geometrically plausible but physically unverified pair
  // becomes TWO review-only previews rather than ONE unsplittable photograph.
  // No preview may be exported before its four corners are manually confirmed.
- let uncertainPair=false;
+ let uncertainPair=false,partialPairVerified=false;
  if(multi?.length===2&&cropMode()==='smart'&&!projection){
   const pairDecision=decideTwoUpProof(original,multi);
   if(pairDecision.cards){
    multi=pairDecision.cards;
-   uncertainPair=pairDecision.needsReview;
+   uncertainPair=pairDecision.needsReview;partialPairVerified=pairDecision.partialVerified===true;
    if(uncertainPair)detectorProblems.push('due tessere localizzate: '+pairDecision.reason+
-    ' · conferma i 4 angoli di ciascuna anteprima');
+    ' · conferma i 4 angoli delle anteprime segnalate');
   }else{
    uncertainPair=true;multi=null;
    detectorProblems.push('possibile coppia: '+pairDecision.reason+
@@ -3031,8 +3033,11 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
   const out=[];
   for(let i=0;i<multi.length;i++){
    const isSideways=(!!sideways||touchingPair)&&!projection;
-   const sourceVerified=cropMode()==='smart'?multi[i].physicallyVerified===true:(verified||(isSideways&&multi[i].physicallyVerified===true));
-   const safeQuad=padTwoCardQuad(multi[i].quad,multi[1-i]?.quad,original,{conservative:!sourceVerified&&(uncertainPair||!!projection)});
+   const sourceVerified=cropMode()==='smart'?(!uncertainPair||partialPairVerified)&&multi[i].physicallyVerified===true:(verified||(isSideways&&multi[i].physicallyVerified===true));
+   const conservativeSegment=!!projection||(uncertainPair&&!sourceVerified);
+   // A partially verified pair retains its exact audited perimeter; padding
+   // must not move that boundary towards the neighbouring uncertain card.
+   const safeQuad=partialPairVerified&&sourceVerified?multi[i].quad:padTwoCardQuad(multi[i].quad,multi[1-i]?.quad,original,{conservative:!sourceVerified&&(uncertainPair||!!projection)});
    const fixed=await normalizeKnownCard(original,safeQuad,
     (projection?'2 tessere da proiezioni indipendenti':isSideways?'2 tessere verticali separate':'2 tessere rilevate')+' · tessera '+(i+1),
     multi[i].confidence,{multiSafe:true,
@@ -3043,7 +3048,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
      forceLandscapeLeft:isSideways||(!!projection&&
        (multi[i].quad[3].y-multi[i].quad[0].y)*original.height>
        (multi[i].quad[1].x-multi[i].quad[0].x)*original.width*1.12),
-     conservativeSegment:!!projection||uncertainPair});
+     conservativeSegment});
    if(!multiCropHealthy(fixed.processed)){
     fixed.review=true;fixed.geometryReview=true;
     fixed.how+=' · Ritaglio prudente: controlla i bordi';
@@ -3054,7 +3059,7 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
     fixed.review=true;fixed.geometryReview=true;fixed.cropped=true;
     fixed.how+=' · Separazione proposta da due mappe indipendenti: verifica ciascun bordo';
    }
-   if(uncertainPair){
+   if(uncertainPair&&(!partialPairVerified||!sourceVerified)){
     fixed.manualPending=true;fixed.cropVerified=false;fixed.cropped=false;
     fixed.review=true;fixed.geometryReview=true;
     fixed.how+=' · ANTEPRIMA PROVVISORIA: conferma gli angoli o scegli Pagina completa prima del PDF';
