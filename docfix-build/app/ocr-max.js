@@ -627,7 +627,7 @@ function fiscalChannelRGBA(data,w,h,channel){
  for(let i=0;i<n;i++){const value=Math.min(255,Math.floor(ink[i]*230/Math.max(70,b[i])));data[i*4]=data[i*4+1]=data[i*4+2]=value;}
  return true;
 }
-// Narrow Code 39 reader for the horizontal fiscal barcode on EHIC backs.
+// Narrow Code 39 reader for horizontal fiscal barcodes on EHIC/CIE backs.
 // Review only: exact start/stop, 16 symbols, quiet zones, valid CF checksum,
 // at least three spatially separated rows and no competing valid reading.
 function fiscalBarcodeRGBA(d,w,h){
@@ -664,8 +664,27 @@ function fiscalBarcodeRGBA(d,w,h){
  if(hits.size!==1)return null;const [value,rows]=hits.entries().next().value;
  return rows.size>=3&&Math.max(...rows)-Math.min(...rows)>=h*.025?{value,rows:rows.size}:null;
 }
+// An explicit CIE rear profile is eligible. A generic Italian TD1 rear
+// needs two independent, agreeing checksum-valid C< records; a barcode
+// alone is never evidence of a document type or authority to pair it.
+function fiscalBarcodeProfile(hint,results){
+ if(hint?.side!=='retro')return false;
+ if(hint.type==='cf'||hint.type==='cie')return true;
+ if(hint.type!=='id-td1')return false;
+ const seen=new Set(),votes=new Set();
+ for(const r of results||[]){
+  const records=validatedTD1(r?.text,true);
+  if(records.length>1)return false;
+  if(!records.length)continue;
+  const m=records[0];
+  if(m.documentCode!=='C<'||m.issuer!=='ITA'||!/^[A-Z]{2}\d{5}[A-Z]{2}$/.test(m.number))return false;
+  seen.add(JSON.stringify(m));
+  if(typeof r?.name==='string'&&r.name.trim()&&Number.isFinite(r.confidence)&&r.confidence>=80&&r.confidence<=100)votes.add(r.name.trim());
+ }
+ return seen.size===1&&votes.size>=2;
+}
 function fiscalBarcodeReview(source,hint,results,fields,current){
- if(hint?.type!=='cf'||hint.side!=='retro'||!current()||!source||
+ if(!current()||!source||!fiscalBarcodeProfile(hint,results)||
     (fields||[]).some(f=>['cf-checksum','cf-consensus'].includes(f.source)))return null;
  const observed=new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]));
  if(observed.size>1)return null;

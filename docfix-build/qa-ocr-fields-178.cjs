@@ -301,11 +301,25 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
  const invalid=cf.slice(0,-1)+(cf.endsWith('A')?'B':'A');
  for(const d of [render([]),render([[invalid,125,205]]),render([[cf,125,126]]),render([[cf,125,155],[otherCf,165,205]]),render([[cf,125,205,0]])])assert.equal(decode(d,w,h),null);
  const made=[],source={width:w,height:h};
- const review=new Function('makeCanvas',clip('function cfValid(','function td1Check(')+clip('function fiscalBarcodeRGBA(','async function reviewCodedIdentifier(')+';return fiscalBarcodeReview;')(()=>{const c={width:w,height:h,getContext:()=>({getImageData:()=>({data:good})})};made.push(c);return c;});
+ const review=new Function('makeCanvas',clip('function cfValid(','function signals(')+clip('function fiscalBarcodeRGBA(','async function reviewCodedIdentifier(')+';return fiscalBarcodeReview;')(()=>{const c={width:w,height:h,getContext:()=>({getImageData:()=>({data:good})})};made.push(c);return c;});
  const hint={type:'cf',side:'retro'};
  assert.equal(review(source,hint,[],[],()=>true)?.method,'code39');
  assert.equal(review(source,hint,[{text:otherCf}],[],()=>true),null);
- assert.equal(review(source,{type:'cie',side:'retro'},[],[],()=>true),null);
+ assert.equal(review(source,{type:'cie',side:'retro'},[],[],()=>true)?.value,cf);
+ assert.equal(review(source,{type:'cie',side:'fronte'},[],[],()=>true),null);
+ assert.equal(review(source,{type:'id-td1',side:'retro'},[],[],()=>true),null);
+ const check=s=>String([...s].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?+c:c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10);
+ const mrz=(id,code='C<')=>{
+  const birth='900101',expiry='301231',a=code+'ITA'+id+check(id)+'<'.repeat(15),b=birth+check(birth)+'M'+expiry+check(expiry)+'ITA'+'<'.repeat(11);
+  return a+'\n'+b+check(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29))+'\n'+'FACSIMILE<<PROVA'.padEnd(30,'<');
+ };
+ const x=mrz('ZZ12345ZZ'),y=mrz('ZZ54321ZZ'),p=(text,name='natural',confidence=95)=>({text,name,confidence});
+ const generic={type:'id-td1',side:'retro'};
+ assert.equal(review(source,generic,[p(x),p(x,'contrast')],[],()=>true)?.value,cf);
+ for(const r of [[p(x)],[p(x),p(x,' natural ')],[p(x),p(x,'contrast',79)],[p(x),p(y,'contrast',40)],[p(mrz('ZZ12345ZZ','I<')),p(mrz('ZZ12345ZZ','I<'),'contrast')],[p(x+'\n'+y),p(x,'contrast')]])assert.equal(review(source,generic,r,[],()=>true),null);
+ assert.equal(review(source,{type:'licence',side:'retro'},[p(x),p(x,'contrast')],[],()=>true),null);
+ assert.equal(review(source,{type:'cie',side:'retro'},[{text:otherCf}],[],()=>true),null);
+ console.log('PASS CIE rear barcode extension: explicit profile, two named checked C< records, eight profile/conflict vetoes');
  assert.equal(review(source,hint,[],[{source:'cf-checksum'}],()=>true),null);
  assert.equal(review(source,hint,[],[],()=>false),null);
  assert.ok(made.every(c=>c.width===1&&c.height===1));
