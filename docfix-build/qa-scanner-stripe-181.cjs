@@ -34,3 +34,31 @@ assert.equal(correct(new Uint8Array(4),1,1),null);
 assert.ok(src.includes('!directionalLightRGBA(img.data,c.width,c.height)&&!scannerStripeRGBA(img.data,c.width,c.height)'));
 assert.ok(src.includes("if(current()&&needsRescue())await pass('directional-rescue'"));
 console.log('PASS scanner stripe rescue: 3 narrow coherent bands, 7 abstentions, preserved dark strokes and other pixels, integrated OCR-only fallback');
+
+ // Colour-photo correction is a separate manual review, never a consensus vote.
+ const reviewSrc=fs.readFileSync(path.join(__dirname,'app','ocr-local-review.js'),'utf8'),win={};
+ new Function('window',reviewSrc)(win);
+ const photo=win.DocFixLocalBackgroundReview.photoLightRGBA;
+ function photoFixture(mode){
+  const w=320,h=256,d=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   let base=mode==='shadow'&&y>h*.55?120:200;
+   if(mode==='dark')base=55;
+   const ink=x%24>=9&&x%24<12&&y%21>=5&&y%21<11;
+   const v=ink?15:base,i=(y*w+x)*4;
+   d.set([v,mode==='neutral'?v:Math.min(255,v+30),v,255],i);
+  }
+  return d;
+ }
+ const colour=photoFixture('shadow'),before=colour.slice(),r=photo(colour,320,256);
+ assert.ok(r?.changed>1000&&r.maxAdd<=32);
+ for(let i=0;i<colour.length;i+=4){
+  const delta=colour[i]-before[i];assert.ok(delta>=0&&delta<=32);assert.equal(colour[i+1]-before[i+1],delta);assert.equal(colour[i+2]-before[i+2],delta);assert.equal(colour[i+3],before[i+3]);if(before[i]===15)assert.equal(delta,0);
+ }
+ for(const mode of ['uniform','neutral','dark']){
+  const d=photoFixture(mode),saved=d.slice();assert.equal(photo(d,320,256),null);assert.deepEqual(d,saved);
+ }
+ assert.equal(photo(new Uint8Array(4),1,1),null);
+ assert.ok(src.includes("photo?'6':'11',false"));
+ assert.ok(src.includes('consensusVotes:0,confidence:Math.max'));
+ console.log('PASS photo light correction: capped equal-channel gain, dark text preserved, three abstentions and manual review-only integration');

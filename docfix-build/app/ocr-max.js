@@ -1019,13 +1019,15 @@ async function readLocalReview(source,primary,current){
   c=makeCanvas(source,source.width*scale,source.height*scale);
   if(!c||c===source)return empty('not-applicable');
   const g=c.getContext('2d',{willReadFrequently:true}),img=g.getImageData(0,0,c.width,c.height);
-  if(!api.localBackgroundRGBA(img.data,c.width,c.height))return empty('not-applicable');
+  const neutral=api.localBackgroundRGBA(img.data,c.width,c.height);
+  const photo=!neutral&&api.photoLightRGBA?.(img.data,c.width,c.height);
+  if(!neutral&&!photo)return empty('not-applicable');
   if(!current())return empty('cancelled');
   g.putImageData(img,0,0);
   started=true;
   const w=await worker();
   if(!current())return empty('cancelled');
-  const r=await recognizeOne(w,c,'11',false);
+  const r=await recognizeOne(w,c,photo?'6':'11',false);
   if(!current())return empty('cancelled');
   const review=api.reviewLocalCandidate(primary,r.text);
   // Only a separate, unverified display value is stored. No score, geometry,
