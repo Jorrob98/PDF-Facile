@@ -1,4 +1,4 @@
-name: DocFix Windows printed-rim and colour-photo review regressions (no publication)
+name: DocFix Windows strict two-photo ordering (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,21 +21,19 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'ba0afdf2a89246e5df2be7172788a9a37a10539b'
+          ref: '96e80371837dd84349d73a930db9503dbf6aebe3'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and new photo review regressions
+      - name: Verify pinned laboratory source and new two-photo ordering regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'ba0afdf2a89246e5df2be7172788a9a37a10539b'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'c1556bc46f58c37a0109aa9d7edb7b01db27e826'){throw 'DocFix tree changed'}
-          node qa-quad-audit.cjs
-          if($LASTEXITCODE -ne 0){throw 'Printed rim regression failed'}
-          node qa-scanner-stripe-181.cjs
-          if($LASTEXITCODE -ne 0){throw 'Colour photo review regression failed'}
-          node qa-supervisor-173.cjs
-          if($LASTEXITCODE -ne 0){throw 'Supervisor regression failed'}
+          if((git rev-parse HEAD) -ne '96e80371837dd84349d73a930db9503dbf6aebe3'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '8ca96d888aaea751cffbcc362c5a746c8a85561c'){throw 'DocFix tree changed'}
+          node qa-complex-pairing-183.cjs
+          if($LASTEXITCODE -ne 0){throw 'Cross-photo ordering regression failed'}
+          node qa-mixed-pairing-178.cjs
+          if($LASTEXITCODE -ne 0){throw 'Mixed ordering regression failed'}
