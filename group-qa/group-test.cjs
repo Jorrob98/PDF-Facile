@@ -22,9 +22,24 @@ module.exports=async function groupWindowsQA(){
   const result=api.fiscalBarcodeReview(c,hint,[],[],()=>true),elapsedMs=Math.round(performance.now()-t);
   check(result?.method==='code39'&&result.reviewOnly===true&&result.value===expected&&result.rows>=3,'Actual barcode decode failed');
   check(!api.fiscalBarcodeReview(c,hint,[{text:other}],[],()=>true),'Contradictory OCR accepted');
-  check(!api.fiscalBarcodeReview(c,{type:'cie',side:'retro'},[],[],()=>true),'Wrong document profile accepted');
+  // CIE and generic TD1 profiles have distinct gates. Synthetic values only.
+  const ci=api.fiscalBarcodeReview(c,{type:'cie',side:'retro'},[],[],()=>true);
+  check(ci?.reviewOnly===true&&ci.value===expected,'Explicit CIE rear not decoded');
+  check(!api.fiscalBarcodeReview(c,{type:'cie',side:'fronte'},[],[],()=>true),'CIE front accepted');
+  const digit=s=>String([...s].reduce((n,k,i)=>n+(k==='<'?0:/\d/.test(k)?+k:k.charCodeAt(0)-55)*[7,3,1][i%3],0)%10);
+  const mrz=id=>{
+   const birth='900101',expiry='301231',a='C<ITA'+id+digit(id)+'<'.repeat(15),b=birth+digit(birth)+'M'+expiry+digit(expiry)+'ITA'+'<'.repeat(11);
+   return a+'\n'+b+digit(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29))+'\n'+'FACSIMILE<<PROVA'.padEnd(30,'<');
+  };
+  const m=mrz('ZZ12345ZZ'),n=mrz('ZZ54321ZZ'),p=(text,name='natural',confidence=95)=>({text,name,confidence});
+  const generic={type:'id-td1',side:'retro'};
+  const r=api.fiscalBarcodeReview(c,generic,[p(m),p(m,'contrast')],[],()=>true);
+  check(r?.reviewOnly===true&&r.value===expected,'Verified reciprocal C< profile not decoded');
+  check(!api.fiscalBarcodeReview(c,generic,[p(m)],[],()=>true),'Single MRZ pass accepted');
+  check(!api.fiscalBarcodeReview(c,generic,[p(m),p(n,'contrast',40)],[],()=>true),'Conflicting MRZ accepted');
+  check(!api.fiscalBarcodeReview(c,{type:'licence',side:'retro'},[p(m),p(m,'contrast')],[],()=>true),'Unrelated document accepted');
   check(!api.fiscalBarcodeReview(c,hint,[],[{source:'cf-checksum'}],()=>true),'Existing verified result overridden');
   check(await hash()===before,'Source pixels changed');
-  return {scope:'actual Electron canvas Code39 read with entirely fabricated fiscal code',correct:true,reviewOnly:true,rows:result.rows,elapsedMs,conflictVeto:true,profileVeto:true,existingFieldVeto:true,originalPixelsUnchanged:true};
+  return {scope:'actual Electron canvas Code39 read with entirely fabricated fiscal code',correct:true,reviewOnly:true,rows:result.rows,elapsedMs,conflictVeto:true,cieProfile:true,reciprocalTd1Profile:true,profileVeto:true,existingFieldVeto:true,originalPixelsUnchanged:true};
  }finally{c.width=c.height=1;}
 };
