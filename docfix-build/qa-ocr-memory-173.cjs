@@ -44,3 +44,24 @@ async function scenario(opts={}){
  }
  console.log('PASS 8 new OCR canvas allocation, startup cancellation, alias fallback and failed-render cleanup scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+ // Verify the exact text worker factory, not an unrelated benchmark worker.
+ async function workerSelection(){
+  const start=src.indexOf('async function worker(){'),end=src.indexOf('function makeCanvas(',start);
+  assert.ok(start>=0&&end>start);
+  const calls=[],stopped=[],timers=new Set(),engine={terminate:async()=>{}};
+  const T={createWorker:async(...a)=>{calls.push(a);return engine;}};
+  const build=new Function('loadTesseract','boundedOcr','startOcrWorker','stopOcrWorker','abs','clearTimeout','setTimeout',
+   'let workerPromise=null,workerIdleTimer=null;'+src.slice(start,end)+';return {worker,releaseWorkerNow,scheduleWorkerRelease};');
+  const api=build(async()=>T,async f=>f(),async f=>f(),async w=>{if(w)stopped.push(w)},x=>x,id=>timers.delete(id),f=>{timers.add(f);return f;});
+  const [a,b]=await Promise.all([api.worker(),api.worker()]);
+  assert.equal(a,engine);assert.equal(b,engine);assert.equal(calls.length,1);
+  assert.deepEqual(calls[0][0],['ita','eng']);assert.equal(calls[0][1],1);
+  assert.equal(calls[0][2].legacyCore,false);assert.equal(calls[0][2].legacyLang,false);assert.equal(calls[0][2].cachePath,'docfix-ita-config-v1-lstm');
+  api.scheduleWorkerRelease();assert.equal(timers.size,1);await api.worker();assert.equal(timers.size,0);
+  await api.releaseWorkerNow();assert.equal(stopped.length,1);await api.worker();assert.equal(calls.length,2);
+  await api.releaseWorkerNow();assert.equal(stopped.length,2);
+  assert.ok(src.includes("T.createWorker('eng',1,{legacyCore:true,legacyLang:true"));
+  console.log('PASS selective LSTM text worker, concurrent reuse, idle timer cancellation, release and recreation; English permit legacy unchanged');
+ }
+ workerSelection().catch(e=>{console.error(e);process.exitCode=1;});

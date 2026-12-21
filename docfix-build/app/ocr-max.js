@@ -62,7 +62,8 @@ async function worker(){
  if(!workerPromise){const pending=startOcrWorker(async()=>{
   const T=await boundedOcr(loadTesseract,12000);
   return T.createWorker(['ita','eng'],1,{
-   legacyCore:true,legacyLang:true,cachePath:'docfix-ita-config-v1',
+   // This worker only recognizes text (OEM 1); orientation detect retains legacy.
+   legacyCore:false,legacyLang:false,cachePath:'docfix-ita-config-v1-lstm',
    workerPath:abs('./vendor/tesseract/worker.min.js'),
    corePath:abs('./vendor/tesseract-core/'),
    langPath:abs('./vendor/tessdata/'),gzip:true

@@ -112,6 +112,6 @@ testResources().catch(e=>{console.error(e);process.exitCode=1;});
 
  // A prior cached Italian archive must not hide the corrected packaged asset.
  for(const s of [html,fs.readFileSync(path.join(__dirname,'app','ocr-max.js'),'utf8'),fs.readFileSync(path.join(__dirname,'main.js'),'utf8')]){
-  assert.ok(/createWorker\(\['ita','eng'\],1,\{[\s\S]{0,100}cachePath:'docfix-ita-config-v1'/.test(s));
+  assert.ok(/createWorker\(\['ita','eng'\],1,\{[\s\S]{0,240}cachePath:'docfix-ita-config-v1(?:-lstm)?'/.test(s));
  }
  console.log('PASS three Italian OCR worker cache namespaces');
