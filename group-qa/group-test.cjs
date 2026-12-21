@@ -29,7 +29,34 @@ module.exports=async function groupWindowsQA(){
   if(!target)throw Error('Two-pass fiscal geometry missing: '+JSON.stringify(diagnostic));
   const review=await api.reviewCodedIdentifier(source,target,()=>true);
   check(review?.reviewOnly===true&&review.value===expected,'Checksum-valid review-only identifier not recovered');
+  // Exercise actual production crop/filter/recognize with a new synthetic
+  // coloured illumination gradient. Simulate only the two primary OCR misses
+  // to force the newly introduced fallback; report this explicitly.
+  const coloured=document.createElement('canvas');coloured.width=source.width;coloured.height=source.height;
+  let forcedReads=0,channelReview=null;
+  try{
+   const cg=coloured.getContext('2d',{alpha:false,willReadFrequently:true});cg.drawImage(source,0,0);
+   const img=cg.getImageData(0,0,coloured.width,coloured.height);
+   for(let y=0;y<coloured.height;y++)for(let x=0;x<coloured.width;x++){
+    const i=(y*coloured.width+x)*4,v=img.data[i]/255;
+    img.data[i]=Math.round(v*(125+100*x/coloured.width));
+    img.data[i+1]=Math.round(v*(145+90*x/coloured.width));
+    img.data[i+2]=Math.round(v*(158+80*x/coloured.width));
+   }
+   cg.putImageData(img,0,0);
+   const hashColour=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',cg.getImageData(0,0,coloured.width,coloured.height).data))).join(',');
+   const colourBefore=await hashColour();
+   check(target.layout==='ehic-6','Missing explicit layout evidence');
+   channelReview=await api.reviewCodedIdentifier(coloured,target,()=>true,async(c,psm,alphabet)=>{
+    forcedReads++;
+    if(forcedReads<=2)return {text:'',confidence:0};
+    return api.recognizeOne(w,c,psm,false,alphabet);
+   });
+   check(forcedReads===4,'Fallback did not complete two channel reads: '+forcedReads);
+   check(channelReview?.reviewOnly===true&&channelReview.value===expected,'Actual channel recovery not validated');
+   check(await hashColour()===colourBefore,'Colour source changed');
+  }finally{coloured.width=coloured.height=1;}
   check(await hash()===before,'Original pixels changed');
-  return {scope:'actual native TSV and production fiscal reread on fabricated two-column layout',passes:report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones.length})),reviewOnly:true,correct:true,confidence:review.confidence,originalPixelsUnchanged:true,elapsedMs:Math.round(performance.now()-start)};
+  return {scope:'actual native TSV and production fiscal reread on fabricated two-column layout',passes:report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones.length})),reviewOnly:true,correct:true,confidence:review.confidence,channelFallback:{simulatedPrimaryMisses:2,actualChannelReads:forcedReads-2,correct:true,confidence:channelReview.confidence},originalPixelsUnchanged:true,elapsedMs:Math.round(performance.now()-start)};
  }finally{if(alternative)alternative.width=alternative.height=1;source.width=source.height=1;await api.releaseWorkerNow();}
 };

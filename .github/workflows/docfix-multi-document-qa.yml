@@ -1,4 +1,4 @@
-name: DocFix Windows nested EHIC fiscal zone consensus (no publication)
+name: DocFix Windows isolated EHIC colour channel recovery (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '6740a3ad4ded24e2d71a10beeb083a1e80dc838a'
+          ref: 'e4aed6d0b32397cd281cf2098d64a03096f05e90'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and nested EHIC zone regressions
+      - name: Verify pinned laboratory source and changed colour-channel review regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '6740a3ad4ded24e2d71a10beeb083a1e80dc838a'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'aedb122821f222e5c414f1f4c45ee6f6c1647f76'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne 'e4aed6d0b32397cd281cf2098d64a03096f05e90'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '172d1d7d466c90a2bc4d68a3f99edfce45337f7e'){throw 'DocFix tree changed'}
           node qa-ocr-fields-178.cjs
           if($LASTEXITCODE -ne 0){throw 'EHIC column regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
