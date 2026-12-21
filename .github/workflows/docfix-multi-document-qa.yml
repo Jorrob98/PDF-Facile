@@ -1,4 +1,4 @@
-name: DocFix Windows actual two-photo PDF pipeline and protected previews (no publication)
+name: DocFix Windows individual four-edge proof and actual PDF pipeline (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,20 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '71bef06df9bebc064f39a9bc9be6c5bb77364624'
+          ref: '77334980bdda86eec3a89cc82ccc3e2103e71002'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed protected preview regression
+      - name: Verify pinned laboratory source and changed individual verification regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '71bef06df9bebc064f39a9bc9be6c5bb77364624'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '48484f36cfdfeabd1de23c8d16db396434de5f54'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '77334980bdda86eec3a89cc82ccc3e2103e71002'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '19463d2162e212ed209a666209735cbe03f62ccd'){throw 'DocFix tree changed'}
+          node qa-pair-proof.cjs
+          if($LASTEXITCODE -ne 0){throw 'Individual card verification regression failed'}
           node qa-pair-uncertain-preview.cjs
           if($LASTEXITCODE -ne 0){throw 'Protected preview regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies

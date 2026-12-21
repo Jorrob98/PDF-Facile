@@ -18,6 +18,22 @@ module.exports=async function groupWindowsQA(){
   const blob=await new Promise(r=>c.toBlob(r,'image/png'));check(blob,'Synthetic source failed');c.width=c.height=1;
   return new File([blob],'synthetic-'+(i+1)+'.png',{type:'image/png'});
  };
+ // Direct physical audit on new source pixels: one high-contrast card and
+ // one deliberately borderless candidate. No invented proof or personal data.
+ const mixedCanvas=document.createElement('canvas');mixedCanvas.width=1200;mixedCanvas.height=1800;
+ const mg=mixedCanvas.getContext('2d',{alpha:false});mg.fillStyle='#414346';mg.fillRect(0,0,1200,1800);
+ mg.fillStyle='#e7d4a0';mg.fillRect(150,180,900,560);
+ mg.fillStyle='#17212a';mg.fillRect(240,290,450,28);mg.fillRect(240,420,310,25);
+ const rect=(l,t,r,b)=>[{x:l/1200,y:t/1800},{x:r/1200,y:t/1800},{x:r/1200,y:b/1800},{x:l/1200,y:b/1800}];
+ const mixedCandidates=[{quad:rect(150,180,1050,740),confidence:.88},{quad:rect(150,970,1050,1530),confidence:.88}];
+ const beforeMixed=await hash(mixedCanvas);
+ const mixedProof=window.DocFixPairProof.verify(mixedCanvas,mixedCandidates);
+ check(mixedProof.verified===false&&mixedProof.partialCards?.length===2,'Actual individual physical proof missing: '+mixedProof.reason);
+ check(mixedProof.partialCards[0].physicallyVerified===true&&mixedProof.partialCards[1].physicallyVerified===false,'Borderless candidate was approved');
+ const mixedResult=decideTwoUpProof(mixedCanvas,mixedCandidates);
+ check(mixedResult.partialVerified===true&&mixedResult.needsReview,'Renderer lost individual proof');
+ check(await hash(mixedCanvas)===beforeMixed,'Individual audit changed original pixels');
+ mixedCanvas.width=mixedCanvas.height=1;
  const files=[await file(0),await file(1)],sources=files.map((file,i)=>({file,id:i+1,batchId:1,batchPos:i,batchSize:2,documentMode:'cards'}));
  $('document-mode').value='cards';$('pdf-layout').value='a4';$('pdf-quality').value='compact';
  try{localStorage.setItem('docfix_crop_mode','smart');}catch{}
@@ -63,6 +79,6 @@ module.exports=async function groupWindowsQA(){
   check(wrongOrderRejected,'Page swap not rejected');
   check(JSON.stringify(await Promise.all(originals.map(hash)))===JSON.stringify(originalsBefore),'Original pixels changed');
   if(auto)check(JSON.stringify(await Promise.all(imported.map(e=>hash(e.processed))))===JSON.stringify(previewsBefore),'Automatic export changed previews');
-  return {scope:'actual Electron synthetic two-photo import and actual PDF bytes; no personal photos; simulated confirmation reported separately',importMs,initial,automaticFourPagePdf:auto,blocked,originalPdf,simulatedConfirmations,finalPdf,wrongOrderRejected,originalPixelsUnchanged:true,order:entries.map(e=>({source:e.sourceIndex,slot:e.splitSlot})),names};
+  return {scope:'actual Electron synthetic two-photo import and actual PDF bytes; no personal photos; simulated confirmation reported separately',individualPixelAudit:true,importMs,initial,automaticFourPagePdf:auto,blocked,originalPdf,simulatedConfirmations,finalPdf,wrongOrderRejected,originalPixelsUnchanged:true,order:entries.map(e=>({source:e.sourceIndex,slot:e.splitSlot})),names};
  }finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
 };
