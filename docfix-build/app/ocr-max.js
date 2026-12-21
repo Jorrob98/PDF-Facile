@@ -1414,17 +1414,21 @@ async function drain(){
  }
  function completeTwoPhotoPairSet(entries){
   if(entries.length!==4)return null;
-  const groups=new Map(),canvases=new Set();
+  const groups=new Map(),canvases=new Set(),sourceQuads=new Map();
   for(const e of entries){
    const r=e?.ocrResult,f=r?.photoPairEvidence;
    if(!e||e.kind!=='raster'||e.splitCount!==2||!Number.isInteger(e.sourceIndex)||e.sourceIndex<0||!e.original||!e.processed||
     e.processed===e.original||canvases.has(e.processed)||e.manualPending||e.geometryReview||e.orientationReview||e.pageProtected||
-    e.manualSplitPair||e.contactGroup||e.pairGroup!=null||e.pairLabel||e.twoUp||e.threeUp||e.cropVerified!==true||e.ocrState!=='ready'||
+    e.manualSplitPair||e.contactGroup||e.pairGroup!=null||e.pairLabel||e.threeUp||e.cropVerified!==true||e.ocrState!=='ready'||
     !Number.isFinite(r?.confidence)||r.confidence<.90||r.confidence>1||!f||!['cie','cf'].includes(f.type)||!['fronte','retro'].includes(f.side)||
     !(f.type==='cf'?cfValid(f.id):typeof f.id==='string'&&/^[A-Z]{2}\d{5}[A-Z]{2}$/.test(f.id))||
     !Number.isInteger(e.splitSlot)||e.splitSlot<0||e.splitSlot>=2)return null;
-   const q=e.cardRecoveryAnchor;
+   // Normal two-card imports carry twoUp and sourceQuad, not a recovery
+   // anchor. Only the current confirmed source quad can be used there.
+   const q=e.twoUp===true?e.sourceQuad:e.cardRecoveryAnchor;
    if(!Array.isArray(q)||q.length!==4||Array.from(q).some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1))return null;
+   if(!q.every((p,i)=>{const a=q[(i+1)%4],b=q[(i+2)%4];return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x)>1e-8;}))return null;
+   sourceQuads.set(e,q);
    if(!groups.has(e.sourceIndex))groups.set(e.sourceIndex,[]);
    groups.get(e.sourceIndex).push(e);canvases.add(e.processed);
   }
@@ -1434,7 +1438,7 @@ async function drain(){
   for(const a of g){
    if(a.length!==2||a[0].original!==a[1].original||a[0].splitSlot===a[1].splitSlot)return null;
    const bounds=q=>[Math.min(...q.map(p=>p.x)),Math.min(...q.map(p=>p.y)),Math.max(...q.map(p=>p.x)),Math.max(...q.map(p=>p.y))];
-   const p=bounds(a[0].cardRecoveryAnchor),q=bounds(a[1].cardRecoveryAnchor);
+   const p=bounds(sourceQuads.get(a[0])),q=bounds(sourceQuads.get(a[1]));
    if(p[2]<=p[0]||p[3]<=p[1]||q[2]<=q[0]||q[3]<=q[1]||Math.min(p[2],q[2])>Math.max(p[0],q[0])&&Math.min(p[3],q[3])>Math.max(p[1],q[1]))return null;
    const [f,z]=a.map(e=>e.ocrResult.photoPairEvidence);
    if(f.type===z.type||f.side!==z.side)return null;

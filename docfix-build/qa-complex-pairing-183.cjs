@@ -56,3 +56,15 @@ console.log('PASS complete-photo pairing, all 744 permutations, partial and dupl
  assert.deepEqual(evidence([p(mrz),p(mrz,'contrast')]),{type:'cie',side:'retro',id});
  assert.equal(evidence([p(mrz),p(mrz.replace('C<ITA','I<ITA'),'contrast')]),null);
  console.log('PASS 24 cross-photo permutations, 15 boundary/identity vetoes and 7 exact identifier consensus scenarios');
+
+ // Ordinary makeImageEntries two-up results carry the confirmed sourceQuad
+ // rather than the texture recovery anchor. Preserve all prior identity and
+ // manual confirmation requirements, including a convex source perimeter.
+ const imports=all.map(e=>{const x={...e,twoUp:true,sourceQuad:e.cardRecoveryAnchor};delete x.cardRecoveryAnchor;return x;});
+ for(const p of permutations(imports)){
+  const r=plan(p);assert.ok(r);assert.deepEqual(r.order.map(i=>p[i].ocrResult.photoPairEvidence.type+':'+p[i].ocrResult.photoPairEvidence.side),['cie:fronte','cie:retro','cf:fronte','cf:retro']);
+ }
+ for(const change of [{sourceQuad:undefined},{sourceQuad:imports[1].sourceQuad},{sourceQuad:imports[0].sourceQuad.slice().reverse()},{manualPending:true},{cropVerified:false},{orientationReview:true},{geometryReview:true},{manualSplitPair:true},{contactGroup:true},{threeUp:true}]){
+  assert.equal(plan(imports.map((e,i)=>i===0?{...e,...change}:e)),null);
+ }
+ console.log('PASS 24 normal two-up import permutations and 10 provenance/manual vetoes');
