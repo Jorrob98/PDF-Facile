@@ -10,7 +10,11 @@ const moduleBox={exports:null};new Function('module',fs.readFileSync(path.join(_
 // disposable Windows checkout only. Never expose a hook in release sources.
 const marker=' window.DocFixQAData=Object.freeze({snapshot:()=>entries.map(e=>({';
 if(html.split(marker).length!==2)throw Error('Private editor injection anchor missing or ambiguous');
-const ocr=fs.readFileSync(path.join(app,'app','ocr-max.js'),'utf8');
+const ocrPath=path.join(app,'app','ocr-max.js'),ocr=fs.readFileSync(ocrPath,'utf8');
+const mark='window.DocFixOCRMax=Object.freeze(';
+if(ocr.split(mark).length!==2)throw Error('OCR private hook ambiguous');
+const patchedOcr=ocr.replace(mark,'window.__DocFixActualOCRQA=Object.freeze({worker,releaseWorkerNow,localMultiPass,codedFieldConsensus,codedZoneTarget,reviewCodedIdentifier});\n'+mark);
+new Function(patchedOcr);fs.writeFileSync(ocrPath,patchedOcr);
 const extract=(a,b)=>{const i=ocr.indexOf(a),j=ocr.indexOf(b,i);if(i<0||j<=i)throw Error('Missing OCR extraction anchor '+a);return ocr.slice(i,j);};
 const validators=extract('function cfValid(','function signals(')+extract('function codedFieldConsensus(','function td1Fields(')+extract('function codedIdentifierZones(','async function recognizeOne(');
 const hook=' window.__DocFixOCRQA=(()=>{'+validators+';return {cfValid,fiscalCandidates,validatedTD1,codedFieldConsensus,codedIdentifierZones,codedZoneTarget,reviewCodedIdentifier};})();\n';
