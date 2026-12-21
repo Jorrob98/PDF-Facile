@@ -234,6 +234,17 @@
   const shape=Math.max(rw,rh)/Math.min(rw,rh),a=rw*rh/(w*h),fill=m/(rw*rh),envelope=rw*rh/(b.width*b.height);
   return shape>=1.30&&shape<=2.05&&a>=.019&&a<=.30&&fill>=.48&&fill<=1.05&&envelope>=.44&&envelope<=1.02;
  }
+ // A two-card photo may have very weak outer edges but coherent local
+ // dark strokes. Only accept independent ink and illumination-residual
+ // regions; these are protected location hypotheses, never crop proof.
+ function photoPairRegions(groups){
+  if(!Array.isArray(groups))return [];
+  const eligible=groups.filter(g=>['ink','photo-residual'].includes(g?.family)&&Array.isArray(g.boxes)&&g.boxes.length===2);
+  if(!eligible.some(g=>g.family==='ink')||!eligible.some(g=>g.family==='photo-residual'))return [];
+  const out=agreeTextureGroups(eligible,.012);
+  if(out.length!==2||out.some(r=>r.quad.some(p=>p.x<=.006||p.y<=.006||p.x>=.994||p.y>=.994)))return [];
+  return out.map(r=>({...r,method:'regioni foto: contrasto locale + inchiostro',needsReview:true,physicallyVerified:false}));
+ }
  function textureGroups(cv,source){
   const scale=Math.min(1,640/Math.max(source.width,source.height)),w=Math.round(source.width*scale),h=Math.round(source.height*scale);
   if(Math.min(w,h)<120)return [];
@@ -278,6 +289,7 @@
    }
    collectGroups([['texture',gradient,35],['texture',gradient,65],['ink',ink,12],['ink',ink,22]],[.025,.04,.055],false);
    const first=agreeTextureGroups(groups);if(first.length)return first;
+   const inkGroups=groups.filter(g=>g.family==='ink'&&g.boxes.length===2);
    // Third attempt, only when independent texture/ink failed. Compare
    // different boundary-strip predictions and local ink, not threshold votes.
    groups.length=0;
@@ -290,6 +302,37 @@
    collectGroups([['bg-horizontal',horizontal,15],['bg-horizontal',horizontal,23],['bg-vertical',vertical,15],['bg-vertical',vertical,23],['ink',ink,12],['ink',ink,22]],[.018,.03,.045],true,true);
    const tilted=agreeTextureGroups(groups,.003);
    if(tilted.length>=4)return tilted;
+   // Bounded photo retry only after the existing independent paths abstain.
+   // Broad Gaussian background minus original gray isolates dark local
+   // contours even on beige paper and across gradual illumination changes.
+   if(inkGroups.length){
+    groups.length=0;
+    const background=keep(new cv.Mat());cv.GaussianBlur(gray,background,new cv.Size(0,0),9.6);
+    const residual=new Float32Array(w*h);
+    for(let i=0;i<residual.length;i++)residual[i]=Math.max(0,background.data[i]-gray.data[i]);
+    const close=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(15,13))),open=keep(cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(7,7)));
+    for(const threshold of [8,10,12]){
+     const contours=new cv.MatVector(),hierarchy=new cv.Mat();
+     try{
+      for(let i=0;i<residual.length;i++)mask.data[i]=residual[i]>threshold?255:0;
+      cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,close);cv.morphologyEx(mask,mask,cv.MORPH_OPEN,open);
+      cv.findContours(mask,contours,hierarchy,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
+      const boxes=[];
+      for(let j=0;j<contours.size();j++){
+       const z=contours.get(j);
+       try{
+        const b=cv.boundingRect(z),a=b.width*b.height/(w*h),r=Math.max(b.width,b.height)/Math.min(b.width,b.height);
+        if(a>.025&&a<.65&&r>1.25&&r<2.1&&Math.min(b.width,b.height)>35&&cv.contourArea(z)/(b.width*b.height)>.4)boxes.push(rect(b.x,b.y,b.width,b.height));
+       }finally{z.delete();}
+      }
+      if(boxes.length===2){const areas=boxes.map(area);if(Math.max(...areas)/Math.min(...areas)<2.6)groups.push({family:'photo-residual',boxes});}
+      // A third plausible card is a veto, not an item to discard.
+      else if(boxes.length>2){groups.length=0;break;}
+     }finally{contours.delete();hierarchy.delete();}
+    }
+    const pair=photoPairRegions([...inkGroups,...groups]);
+    if(pair.length)return pair;
+   }
    // Last rescue: foreground luminance and positive backdrop residual.
    // Their agreement is a location hypothesis, not a physical edge proof.
    const pale=paleForegroundSignals(gray.data,w,h);

@@ -18,3 +18,14 @@ for(const count of [4,6,10]){
 }
 const near=fixture(4,300);assert.equal(pure(near.contours,near.regions,1800,3000),null);n++;
 console.log('PASS '+n+' rotated eligibility and review-only matching cases');
+
+ // Photo-residual groups must match an independent ink family; repeated
+ // thresholds alone, overlaps and frame-touching regions cannot authorize.
+ const pair=new Function(clip(cv,'const area=q=>','const cross=')+clip(cv,'function overlap(','function consensus(')+clip(cv,'function photoPairRegions(','function textureGroups(')+clip(cv,'function agreeTextureGroups(','async function detectTextureGroups(')+';return photoPairRegions;')();
+ const box=(l,t,r,b)=>[{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}];
+ const a=[box(.12,.12,.87,.40),box(.12,.48,.87,.76)],b=[box(.13,.13,.86,.39),box(.13,.49,.86,.75)];
+ const ink={family:'ink',boxes:a},res={family:'photo-residual',boxes:b};
+ const result=pair([ink,res]);
+ assert.equal(result.length,2);assert.ok(result.every(x=>x.needsReview&&!x.physicallyVerified));
+ for(const invalid of [[res,res],[ink,ink],[ink,{...res,boxes:[b[0]]}],[ink,{...res,boxes:[b[0],b[0]]}],[ink,{...res,boxes:[b[0],b[1],box(.2,.8,.7,.95)]}],[{...ink,boxes:[box(0,.12,.87,.40),a[1]]},{...res,boxes:[box(0,.13,.86,.39),b[1]]}]])assert.equal(pair(invalid).length,0);
+ console.log('PASS photo residual region consensus: two families required, duplicate and frame vetoes, review gate retained');
