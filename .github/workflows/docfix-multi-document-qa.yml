@@ -1,4 +1,4 @@
-name: DocFix Windows exact Italian EHIC label variants (no publication)
+name: DocFix Windows Code39 fiscal review (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '98f1b1ee7f094c58c74581742a07feaf4cb3cb13'
+          ref: '6579cfcabd3c36280f7c90ddef5915fd678779d1'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and exact printed label regressions
+      - name: Verify pinned laboratory source and new fiscal barcode regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '98f1b1ee7f094c58c74581742a07feaf4cb3cb13'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '8e17ca2821dae9c85cb69e4a753a0389030c1b87'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '6579cfcabd3c36280f7c90ddef5915fd678779d1'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'ae81cb8ec5c09aab37c6b3ddf78d46a2c59c4e67'){throw 'DocFix tree changed'}
           node qa-ocr-fields-178.cjs
           if($LASTEXITCODE -ne 0){throw 'EHIC column regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
@@ -47,7 +47,7 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run actual OCR of synthetic EHIC numbered columns
+      - name: Run actual Code39 review on synthetic coloured pixels
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
@@ -62,5 +62,5 @@ jobs:
           $p.Refresh()
           $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
           Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual EHIC OCR pipeline failed'}
+          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual Code39 review failed'}
           if($raw -match 'failed to load ./ita.special-words'){throw 'Italian dictionary warning regressed'}

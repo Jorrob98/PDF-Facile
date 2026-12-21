@@ -1,35 +1,30 @@
 'use strict';
 module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const api=window.__DocFixEhicQA;check(api,'Missing private OCR hook');
+ const api=window.__DocFixEhicQA;check(api?.fiscalBarcodeReview,'Missing barcode hook');
  const cfBase='TSTXXX90A01Z999',odd=[1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
- const expected=cfBase+String.fromCharCode(65+[...cfBase].reduce((n,c,i)=>n+(i%2?(c>='0'&&c<='9'?+c:c.charCodeAt(0)-65):odd[c>='0'&&c<='9'?+c:c.charCodeAt(0)-65]),0)%26);
- const source=document.createElement('canvas');source.width=1800;source.height=650;
- const g=source.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,1800,650);g.fillStyle='#101010';
- g.font='bold 34px Arial';g.fillText('FACSIMILE - TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',32,70);
- g.font='30px Arial';g.fillText('6 Numero di identificazione personale',32,280);g.fillText("7 Numero di identificazione dell'istituzione",960,280);
- g.font='bold 46px monospace';g.fillText(expected,32,340);g.fillText('ENTE00001',960,340);
- const pixels=()=>g.getImageData(0,0,source.width,source.height).data;
- const hash=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pixels()))).join(',');
- const before=await hash(),report=[];const start=performance.now(),w=await api.worker();let alternative=null;
+ const encode=s=>s+String.fromCharCode(65+[...s].reduce((n,c,i)=>n+(i%2?(c>='0'&&c<='9'?+c:c.charCodeAt(0)-65):odd[c>='0'&&c<='9'?+c:c.charCodeAt(0)-65]),0)%26);
+ const expected=encode(cfBase),other=encode('TSTXXX90A02Z999');
+ const c=document.createElement('canvas');c.width=1400;c.height=880;
+ const g=c.getContext('2d',{alpha:false,willReadFrequently:true});
+ const symbols='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ*',patterns=[52,289,97,352,49,304,112,37,292,100,265,73,328,25,280,88,13,268,76,28,259,67,322,19,274,82,7,262,70,22,385,193,448,145,400,208,148];
+ const render=()=>{
+  const bg=g.createLinearGradient(0,0,1400,880);bg.addColorStop(0,'#a5bacd');bg.addColorStop(1,'#e1e9f1');g.fillStyle=bg;g.fillRect(0,0,1400,880);
+  g.fillStyle='#192e42';g.font='34px Arial';g.fillText('FACSIMILE - TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',32,70);
+  g.fillStyle='#ebebeb';g.fillRect(170,300,920,130);
+  let x=220;g.fillStyle='#414141';
+  for(const s of '*'+expected+'*'){const bits=patterns[symbols.indexOf(s)];for(let i=0;i<9;i++){const n=bits&(1<<(8-i))?9:3;if(i%2===0)g.fillRect(x,316,n,95);x+=n;}x+=3;}
+ };
+ render();
+ const hash=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',g.getImageData(0,0,c.width,c.height).data))).join(',');
+ const before=await hash(),t=performance.now(),hint={type:'cf',side:'retro'};
  try{
-  alternative=document.createElement('canvas');alternative.width=source.width;alternative.height=source.height;
-  const a=alternative.getContext('2d',{alpha:false});a.filter='grayscale(1) contrast(1.15)';a.drawImage(source,0,0);
-  for(const [name,c,psm] of [['natural',source,'6'],['contrast',alternative,'6']]){
-   const r=await api.recognizeOne(w,c,psm,true);
-   const zones=r.codedZones||[];
-   report.push({...r,name});
-   check(zones.filter(z=>z.kind==='fiscal').length===1,'Actual numbered label not isolated in '+name+' confidence='+r.confidence+' zones='+JSON.stringify(zones));
-   check(zones.find(z=>z.kind==='fiscal').rect[2]<.53,'Institution column crossed');
-  }
-  const target=api.codedZoneTarget(report,{type:'cf',side:'retro'},[]);
-  // New diagnostic: distinguish page-level confidence, actual native TSV
-  // rectangles and text disagreement. All content is generated above.
-  const diagnostic=report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones,text:r.text}));
-  if(!target)throw Error('Two-pass fiscal geometry missing: '+JSON.stringify(diagnostic));
-  const review=await api.reviewCodedIdentifier(source,target,()=>true);
-  check(review?.reviewOnly===true&&review.value===expected,'Checksum-valid review-only identifier not recovered');
-  check(await hash()===before,'Original pixels changed');
-  return {scope:'actual native TSV and production fiscal reread with extended Italian labels',passes:report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones.length})),reviewOnly:true,correct:true,confidence:review.confidence,originalPixelsUnchanged:true,elapsedMs:Math.round(performance.now()-start)};
- }finally{if(alternative)alternative.width=alternative.height=1;source.width=source.height=1;await api.releaseWorkerNow();}
+  const result=api.fiscalBarcodeReview(c,hint,[],[],()=>true),elapsedMs=Math.round(performance.now()-t);
+  check(result?.method==='code39'&&result.reviewOnly===true&&result.value===expected&&result.rows>=3,'Actual barcode decode failed');
+  check(!api.fiscalBarcodeReview(c,hint,[{text:other}],[],()=>true),'Contradictory OCR accepted');
+  check(!api.fiscalBarcodeReview(c,{type:'cie',side:'retro'},[],[],()=>true),'Wrong document profile accepted');
+  check(!api.fiscalBarcodeReview(c,hint,[],[{source:'cf-checksum'}],()=>true),'Existing verified result overridden');
+  check(await hash()===before,'Source pixels changed');
+  return {scope:'actual Electron canvas Code39 read with entirely fabricated fiscal code',correct:true,reviewOnly:true,rows:result.rows,elapsedMs,conflictVeto:true,profileVeto:true,existingFieldVeto:true,originalPixelsUnchanged:true};
+ }finally{c.width=c.height=1;}
 };

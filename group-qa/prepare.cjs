@@ -4,7 +4,7 @@ const app=path.join(__dirname,'..','docfix-build'),main=path.join(app,'main.js')
 const clip=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+1);if(i<0||j<=i)throw Error('Missing source anchor '+a);return html.slice(i,j)};
 const ocrFile=path.join(app,'app','ocr-max.js'),ocr=fs.readFileSync(ocrFile,'utf8'),ocrMark='window.DocFixOCRMax=Object.freeze(';
 if(ocr.split(ocrMark).length!==2)throw Error('OCR private hook ambiguous');
-const patchedOcr=ocr.replace(ocrMark,'window.__DocFixEhicQA=Object.freeze({worker,releaseWorkerNow,recognizeOne,codedZoneTarget,reviewCodedIdentifier});\n'+ocrMark);
+const patchedOcr=ocr.replace(ocrMark,'window.__DocFixEhicQA=Object.freeze({worker,releaseWorkerNow,recognizeOne,codedZoneTarget,reviewCodedIdentifier,fiscalBarcodeReview});\n'+ocrMark);
 new Function(patchedOcr);fs.writeFileSync(ocrFile,patchedOcr);
 const src=fs.readFileSync(main,'utf8'),start=src.indexOf('async function runSelfTest(){'),end=src.indexOf("\nconst UPDATE_API=",start);
 if(start<0||end<=start)throw Error('Self-test anchor missing');
