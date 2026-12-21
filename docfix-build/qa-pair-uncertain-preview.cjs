@@ -72,3 +72,32 @@ for(const [a,b] of [[first,q(.15,.391,.85,.661)],[q(.15,.15,.45,.65),q(.451,.15,
 }
 assert.ok(source.includes('conservative:!sourceVerified&&(uncertainPair||!!projection)'));
 console.log('PASS conservative two-card padding: old verified margin retained, weak bottom protected, adjacent and frame guards');
+
+ // Exercise the real normalization path; a hostile/shrunken neural
+ // suggestion and a licence finish must not undo the protected crop.
+ async function protectedNormalization(){
+  const start=source.indexOf('async function normalizeKnownCard('),end=source.indexOf('// Never let an earlier 2-up success',start);
+  assert.ok(start>=0&&end>start);
+  const calls=[],protectedQuad=wide.map(z=>({...z})),shrunken=q(.25,.20,.75,.30);
+  const win={DocFixScanner:{...scanner,area,process:(o,opts)=>{calls.push({kind:'warp',o,opts});return {width:700,height:440};}},
+   DocFixVisionSupervisor:{propose:async()=>{calls.push({kind:'neural'});return {quad:shrunken,agreement:false};}},
+   DocFixLicenceFinish:{correct:()=>{calls.push({kind:'licence'});return {applied:true,verified:true,canvas:{width:500,height:300}};}},
+   DocFixGroup2:{recognizeMRZOrientation:()=>({trustworthy:true,angle:0})}};
+  const run=new Function('window','cropMode','inferTextOrientation','textLines','qualityAudit',
+   source.slice(start,end)+';return normalizeKnownCard;')(win,()=> 'smart',async()=>({trustworthy:false,angle:0}),()=>({vertical:false}),()=>({review:false,issues:[]}));
+  for(const cardKind of ['generic','identity','cf','licence']){
+   calls.length=0;
+   const out=await run(original,protectedQuad,'sample',.86,{multiSafe:true,cardKind,conservativeSegment:true});
+   assert.equal(calls.length,1);assert.equal(calls[0].kind,'warp');assert.strictEqual(calls[0].o,original);
+   assert.deepEqual(calls[0].opts.quad,protectedQuad);assert.deepEqual(out.sourceQuad,protectedQuad);
+   assert.equal(out.manualPending,true);assert.equal(out.cropVerified,false);assert.equal(out.cropped,false);
+  }
+  calls.length=0;
+  const proven=await run(original,first,'sample',.86,{multiSafe:true,sourceVerified:true});
+  assert.equal(calls.length,1);assert.deepEqual(calls[0].opts.quad,first);assert.equal(proven.cropVerified,true);assert.equal(proven.manualPending,false);
+  calls.length=0;
+  const other=await run(original,first,'sample',.86,{multiSafe:true});
+  assert.equal(calls[0].kind,'neural');assert.equal(other.cropVerified,false);assert.equal(other.manualPending,true);
+  console.log('PASS 6 actual normalization scenarios: protected region preserved, single warp, verified path unchanged and ordinary neural path retained');
+ }
+ protectedNormalization().catch(e=>{console.error(e);process.exitCode=1;});

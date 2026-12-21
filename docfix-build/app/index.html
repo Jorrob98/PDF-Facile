@@ -2123,8 +2123,11 @@ async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSaf
  // With separate tessere, constrain the neural model to the document ROI.
  // Do NOT override a perimeter already physically verified by the engine.
  let neural=null;
- if(multiSafe&&!sourceVerified&&cropMode()==='smart'){
-  try{neural=await window.DocFixVisionSupervisor?.propose?.(original,sourceQuad,{format:'card',allowProvisionalFallback:conservativeSegment})||null;}
+ // A conservative segment is already the protected original-source ROI.
+ // Neural-only suggestions cannot shrink it or cross a neighbouring card.
+ // Avoid redundant inference on this review-only path.
+ if(multiSafe&&!conservativeSegment&&!sourceVerified&&cropMode()==='smart'){
+  try{neural=await window.DocFixVisionSupervisor?.propose?.(original,sourceQuad,{format:'card',allowProvisionalFallback:false})||null;}
   catch(error){console.warn('DocFix: AI locale su tessera multipla non applicata',error);}
   if(neural?.quad&&scan.validQuad(neural.quad))sourceQuad=neural.quad;
  }
@@ -2139,8 +2142,7 @@ async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSaf
   processed=scan.process(original,{crop:true,quad,rotation:0,filter:'original',strength:0},4200);
   physicalVerified=false;
   confidence=Math.min(.75,confidence);
-  tightMethod=neural?.quad?(neural.agreement?'Visione locale: contorni concordanti':'AI locale: proposta non confermata da più metodi')+' · bordi esterni da confermare':
-   'due mappe indipendenti · bordi esterni da verificare';
+  tightMethod='regione originale protetta · bordi esterni da verificare';
  }else if(multiSafe&&sourceVerified&&cardKind!=='licence'){
   // Verified physical contours on the untouched original: exactly one perspective warp.
   quad=sourceQuad.map(p=>({...p}));
@@ -2249,7 +2251,7 @@ async function normalizeKnownCard(original,sourceQuad,label,confidence,{multiSaf
   else{processed=rotate(processed,osd.angle);rotation=(rotation+osd.angle)%360;}
  }
  // A perspective-corrected card must not be re-deskewed or cropped again.
- const licenceFinish=cardKind==='licence'&&!physicalVerified?window.DocFixLicenceFinish?.correct?.(processed):null;
+ const licenceFinish=cardKind==='licence'&&!physicalVerified&&!conservativeSegment?window.DocFixLicenceFinish?.correct?.(processed):null;
  if(licenceFinish?.applied){
   processed=licenceFinish.canvas;
   physicalVerified=licenceFinish.verified===true;
