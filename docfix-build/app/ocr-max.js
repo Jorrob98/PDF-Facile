@@ -594,15 +594,48 @@ function codedZoneTarget(results,hint,fields){
    Math.abs((u[1]+u[3])-(v[1]+v[3]))<=.30*Math.max(uh,vh);
  };
  if(anchors.some((x,i)=>anchors.slice(i+1).some(y=>iou(x.rect,y.rect)<.70&&!nestedFiscal(x,y))))return null;
- return {kind,name,...(kind==='fiscal'?{observed}:{}),rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
+ return {kind,name,...(kind==='fiscal'?{observed,...(anchors.every(a=>a.layout==='ehic-6')?{layout:'ehic-6'}:{})}:{}),rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
 }
 // The two independent zone reads are strictly review-only, including when
 // the full-page identifier was contradictory. Never modify structured fields.
+// OCR-only local background normalization for isolated EHIC fiscal rows.
+// No changes to the processed preview, source or exported PDF.
+function fiscalChannelRGBA(data,w,h,channel){
+ if(!data||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<12||h<6||w*h>600000||data.length!==w*h*4||![1,2].includes(channel))return false;
+ const n=w*h,ink=new Uint8Array(n),a=new Uint8Array(n),b=new Uint8Array(n),queue=new Int32Array(Math.max(w,h));
+ for(let i=0;i<n;i++){if(data[i*4+3]!==255)return false;ink[i]=data[i*4+channel];}
+ const rx=Math.max(2,Math.min(48,Math.round(h*.32))),ry=Math.max(1,Math.min(32,Math.round(h*.18)));
+ function axis(src,dst,horizontal,r,max){
+  const count=horizontal?h:w,len=horizontal?w:h,stride=horizontal?1:w;
+  for(let k=0;k<count;k++){
+   const start=horizontal?k*w:k;let head=0,tail=0,added=-1;
+   for(let j=0;j<len;j++){
+    const right=Math.min(len-1,j+r),left=Math.max(0,j-r);
+    while(added<right){added++;const value=src[start+added*stride];while(tail>head&&(max?src[start+queue[tail-1]*stride]<=value:src[start+queue[tail-1]*stride]>=value))tail--;queue[tail++]=added;}
+    while(tail>head&&queue[head]<left)head++;
+    dst[start+j*stride]=src[start+queue[head]*stride];
+   }
+  }
+ }
+ axis(ink,a,true,rx,true);axis(a,b,false,ry,true);axis(b,a,true,rx,false);axis(a,b,false,ry,false);
+ for(let i=0;i<n;i++){const value=Math.min(255,Math.floor(ink[i]*230/Math.max(70,b[i])));data[i*4]=data[i*4+1]=data[i*4+2]=value;}
+ return true;
+}
 async function reviewCodedIdentifier(source,target,current,read=null){
  if(!target||!current()||!source?.width||!source?.height)return null;
  const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
  if(sw<12||sh<6||sx<0||sy<0||sx+sw>source.width||sy+sh>source.height||sw/sh>22)return null;
- const values=[],confidences=[];
+ const values=[],confidences=[],fiscal=target.kind==='fiscal';
+ if(fiscal&&!Array.isArray(target.observed))return null;
+ const observed=new Set(fiscal?target.observed:[]);
+ if(observed.size>1||Array.from(observed).some(v=>!cfValid(v)))return null;
+ const fiscalRead=(r)=>{
+  const value=String(r?.text||'').trim().toUpperCase();
+  if(!cfValid(value))return null;
+  observed.add(value);
+  return Number.isFinite(r?.confidence)&&r.confidence>=75&&r.confidence<=100?{value,confidence:r.confidence}:null;
+ };
+ const proposal=(values,confidences)=>current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true,lowConfidence:Math.min(...confidences)<80,confidence:Math.min(...confidences)}:null;
  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
  try{
   const engine=read?null:await worker();
@@ -616,13 +649,41 @@ async function reviewCodedIdentifier(source,target,current,read=null){
    try{
     const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,sx,sy,sw,sh,20,20,w,h);g.filter='none';
     const r=read?await read(c,psm,alphabet):await recognizeOne(engine,c,psm,false,alphabet);
-    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<(target.kind==='fiscal'?75:50)||r.confidence>100)return null;
+    if(!current())return null;
+    if(fiscal){
+     const result=fiscalRead(r);
+     if(observed.size>1)return null;
+     if(result){values.push(result.value);confidences.push(result.confidence);}
+     continue;
+    }
+    if(!Number.isFinite(r?.confidence)||r.confidence<50||r.confidence>100)return null;
     const value=String(r.text||'').trim().toUpperCase();
-    if(target.kind==='fiscal'?(!cfValid(value)||!Array.isArray(target.observed)||target.observed.some(v=>v!==value)):target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
+    if(target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
     values.push(value);confidences.push(r.confidence);
    }finally{c.width=c.height=1;}
   }
-  return current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true,lowConfidence:Math.min(...confidences)<80,confidence:Math.min(...confidences)}:null;
+  const standard=proposal(values,confidences);
+  if(standard||!fiscal||target.layout!=='ehic-6'||!current()||observed.size>1||sw*sh>600000)return standard;
+  // Only after both usual reads, and never after a valid disagreement.
+  // Two independently normalized channels must agree at the same floor.
+  const recovered=[],scores=[],scale=Math.min(3,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale));
+  for(const channel of [2,1]){
+   if(!current())return null;
+   let raw=null,c=null;
+   try{
+    raw=document.createElement('canvas');raw.width=sw;raw.height=sh;
+    const g=raw.getContext('2d',{alpha:false,willReadFrequently:true});g.drawImage(source,sx,sy,sw,sh,0,0,sw,sh);
+    const img=g.getImageData(0,0,sw,sh);if(!fiscalChannelRGBA(img.data,sw,sh,channel))return null;g.putImageData(img,0,0);
+    c=document.createElement('canvas');c.width=w+40;c.height=h+40;
+    const a=c.getContext('2d',{alpha:false});a.fillStyle='#fff';a.fillRect(0,0,c.width,c.height);a.imageSmoothingEnabled=true;a.imageSmoothingQuality='high';a.drawImage(raw,0,0,sw,sh,20,20,w,h);
+    const r=read?await read(c,'7',alphabet):await recognizeOne(engine,c,'7',false,alphabet);
+    if(!current())return null;
+    const value=fiscalRead(r);
+    if(observed.size>1||!value)return null;
+    recovered.push(value.value);scores.push(value.confidence);
+   }finally{if(raw)raw.width=raw.height=1;if(c)c.width=c.height=1;}
+  }
+  return proposal(recovered,scores);
  }catch(error){if(!read&&String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
 }
 async function recognizeOne(w,canvas,psm,withGeometry=false,alphabet=''){

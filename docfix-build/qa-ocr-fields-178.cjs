@@ -209,3 +209,42 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
  assert.equal(cx[0].layout,'ehic-6');assert.equal(cx[0].token,cf);
  console.log('PASS nested EHIC bounding boxes: exact token, two independent names, strict containment and unchanged validated-field veto');
  }
+
+ {
+ const filter=new Function(clip('function fiscalChannelRGBA(','async function reviewCodedIdentifier(')+';return fiscalChannelRGBA;')();
+ const w=96,h=24,data=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4,v=x%12<3?30:110+Math.floor(x*100/w);
+  data.set([v,Math.min(255,v+12),Math.min(255,v+20),255],i);
+ }
+ const original=data.slice();assert.equal(filter(data,w,h,2),true);
+ assert.ok(data.some((v,i)=>v!==original[i]));assert.ok(data.every((v,i)=>i%4===3?v===255:i%4===0||v===data[i-i%4]));
+ const invalid=original.slice();invalid[3]=0;const copy=invalid.slice();assert.equal(filter(invalid,w,h,1),false);assert.deepEqual(invalid,copy);
+ assert.equal(filter(data,w,h,0),false);
+ const target=zoneApi.codedZoneTarget([{
+  name:'natural',confidence:92,text:cf,codedZones:cx
+ },{name:'contrast',confidence:92,text:cf,codedZones:cx}],{type:'cf',side:'retro'},[]);
+ assert.equal(target.layout,'ehic-6');
+ async function channelLifecycle(){
+  for(const mode of ['ordinary','recover','conflict','low-conflict','no-layout','second-low','cancel']){
+   const source={width:500,height:200},made=[],reads=[];let active=true;
+   const doc={createElement(){const c={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){},getImageData(){const d=new Uint8ClampedArray(c.width*c.height*4);for(let i=0;i<d.length;i+=4)d.set([100,130,150,255],i);return {data:d};},putImageData(){}})};made.push(c);return c;}};
+   const fn=new Function('document',zoneCode+';return reviewCodedIdentifier;')(doc);
+   const r=await fn(source,{...target,...(mode==='no-layout'?{layout:undefined}:{})},()=>active,async()=>{
+    reads.push(1);const i=reads.length;
+    if(mode==='ordinary')return {text:cf,confidence:90};
+    if(i===1&&mode==='conflict')return {text:otherCf,confidence:91};
+    if(i===1&&mode==='low-conflict')return {text:otherCf,confidence:40};
+    if(i<=2)return {text:'INVALID',confidence:55};
+    if(mode==='cancel')active=false;
+    return {text:cf,confidence:mode==='second-low'&&i===4?74:81};
+   });
+   assert.equal(!!r,mode==='ordinary'||mode==='recover');
+   if(r){assert.equal(r.reviewOnly,true);assert.equal(r.value,cf);}
+   assert.equal(reads.length,mode==='recover'||mode==='second-low'?4:mode==='cancel'?3:mode==='conflict'||mode==='low-conflict'?1:2);
+   assert.ok(made.every(c=>c.width===1&&c.height===1));assert.equal(source.width,500);
+  }
+  console.log('PASS 7 isolated EHIC channel lifecycle cases: bounded fallback, no conflict override, cancellation and scratch release');
+ }
+ channelLifecycle().catch(e=>{console.error(e);process.exitCode=1;});
+ }
