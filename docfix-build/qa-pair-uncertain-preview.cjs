@@ -108,3 +108,24 @@ const mixed=extract({DocFixScanner:scanner,DocFixPairProof:{
 }})(original,pair);
 assert.equal(mixed.partialVerified,true);assert.equal(mixed.needsReview,true);assert.equal(mixed.cards[0].physicallyVerified,true);assert.equal(mixed.cards[1].physicallyVerified,false);
 console.log('PASS renderer retains individual verification without approving other card');
+
+ // Rewarp source only on proof; preserve old previews on errors and never
+ // approve the other card. Rotation and original identity stay unchanged.
+ const startProtected=source.indexOf('function confirmProtectedTwoUp('),endProtected=source.indexOf('async function makeImageEntries(',startProtected);
+ assert.ok(startProtected>=0&&endProtected>startProtected);
+ function confirmFixture(mode){
+  const firstOld={width:700,height:440},secondOld={width:700,height:440};
+  const items=[first,second].map((sourceQuad,i)=>({kind:'raster',original,processed:i?secondOld:firstOld,sourceIndex:1,twoUp:true,splitCount:2,splitSlot:i,manualPending:true,cropVerified:false,rotation:0,sourceQuad,orientationReview:true}));
+  let calls=0;const created=[];
+  const win={DocFixScanner:{...scanner,process(o,opts){calls++;assert.strictEqual(o,original);assert.deepEqual(opts.quad,first);if(mode==='alias')return secondOld;const c={width:710,height:450};created.push(c);return c;}},
+   DocFixPairProof:{verifyProtected:()=>mode==='no-proof'?null:[{quad:first,physicallyVerified:true},{quad:second,physicallyVerified:false}]}};
+  const apply=new Function('window','rotate','multiCropHealthy','nearlyBlankCandidate','qualityAudit',source.slice(startProtected,endProtected)+';return confirmProtectedTwoUp;')(win,c=>c,()=>true,()=>mode==='blank',()=>({review:false,issues:[],metrics:{}}));
+  const ok=apply(items);assert.equal(ok,mode==='good');
+  assert.equal(items[0].cropVerified,mode==='good');assert.equal(items[0].manualPending,mode!=='good');assert.equal(items[1].manualPending,true);
+  assert.strictEqual(items[1].processed,secondOld);assert.equal(secondOld.width,700);assert.equal(original.width,1200);
+  assert.equal(firstOld.width,mode==='good'?1:700);
+  if(mode==='good'){assert.equal(items[0].orientationReview,true);assert.equal(items[0].review,true);}
+  if(mode==='blank')assert.ok(created.every(c=>c.width===1&&c.height===1));
+ }
+ for(const mode of ['good','alias','no-proof','blank'])confirmFixture(mode);
+ console.log('PASS four actual recovered-preview commit scenarios: individual rewarp, alias/blank rollback, original preserved');

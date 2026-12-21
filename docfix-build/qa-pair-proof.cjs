@@ -63,3 +63,25 @@ console.log('DocFix independent 2-up proof PASS: both edges, overlap, internal f
  assert.ok(index.includes('partialPairVerified&&sourceVerified?multi[i].quad'));
  assert.ok(index.includes('if(uncertainPair&&(!partialPairVerified||!sourceVerified))'));
  console.log('PASS individual four-edge proof: 2 partial successes and 9 weak/shifted/overlap vetoes');
+
+ // Actual two-scale gate logic with independent source samples.
+ const strongSupport={sidesOk:4,coverage:[.91,.92,.93,.95],strength:48,areaChange:1};
+ let samples=[],reads=0;
+ host.DocFixScanner.resize=(o,n)=>{const c={width:Math.round(n*.75),height:n};samples.push(c);return c;};
+ const run=(mode)=>{
+  samples=[];reads=0;
+  host.DocFixQuadAudit.inspectCanvas=(c,q)=>{
+   reads++;
+   if(q===cards[1].quad)return {verified:false};
+   return {verified:true,quad:mode==='drift'&&c.height===1400?b(.08,.20,.40,.59):q,confidence:.93,
+    support:mode==='weak'&&c.height===1400?{...strongSupport,coverage:[.8,.9,.9,.9]}:strongSupport,
+    printedRim:mode==='rim'};
+  };
+  return api.verifyProtected(original,cards);
+ };
+ const dual=run('good');assert.equal(dual[0].physicallyVerified,true);assert.equal(dual[1].physicallyVerified,false);
+ assert.equal(reads,3);assert.ok(samples.every(c=>c.width===1&&c.height===1));
+ for(const mode of ['drift','weak','rim']){assert.equal(run(mode),null);assert.ok(samples.every(c=>c.width===1&&c.height===1));}
+ assert.equal(api.verifyProtected({width:600,height:800},cards),null);
+ assert.equal(original.width,1200);
+ console.log('PASS two-scale recovered-pair proof: strong individual, drift/weak/rim/small-source vetoes, release of samples');
