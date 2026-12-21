@@ -1892,13 +1892,14 @@ function expandQuadSafe(q,pad=.025){
 }
 // Preserve the bottom MRZ/card number by extending the original source quad.
 // If two cards touch, never expand across the neighbour's shared edge.
-function padTwoCardQuad(q,other,original){
+function padTwoCardQuad(q,other,original,{conservative=false}={}){
  const scan=window.DocFixScanner;
  if(!scan.validQuad(q))return q;
  const bounds=t=>({x0:Math.min(...t.map(p=>p.x)),x1:Math.max(...t.map(p=>p.x)),
   y0:Math.min(...t.map(p=>p.y)),y1:Math.max(...t.map(p=>p.y))});
  const me=bounds(q),them=other&&scan.validQuad(other)?bounds(other):null;
- let top=.014,bottom=.047,side=.013;
+ // More generous source margin only for unverified previews.
+ let top=conservative ? .025 : .014,bottom=conservative ? .075 : .047,side=conservative ? .025 : .013;
  const h=Math.max(.0001,me.y1-me.y0),w=Math.max(.0001,me.x1-me.x0);
  if(them){
   const overlapX=Math.max(0,Math.min(me.x1,them.x1)-Math.max(me.x0,them.x0))/w;
@@ -1936,6 +1937,11 @@ function padTwoCardQuad(q,other,original){
  if(!scan.validQuad(p))return q;
  const area0=scan.area(q),area1=scan.area(p);
  if(area1<area0*.99||area1>area0*1.27)return q;
+ if(conservative){
+  const contains=(z,a,b)=>(b.x-a.x)*(z.y-a.y)-(b.y-a.y)*(z.x-a.x)>=-1e-8;
+  if(q.some(z=>p.some((a,i)=>!contains(z,a,p[(i+1)%4]))))return q;
+  if(them){const b=bounds(p),overlap=Math.max(0,Math.min(b.x1,them.x1)-Math.max(b.x0,them.x0))*Math.max(0,Math.min(b.y1,them.y1)-Math.max(b.y0,them.y0));if(overlap>1e-8)return q;}
+ }
  return p;
 }
 function safeRefineMultiQuad(original,sourceQuad){
@@ -3023,11 +3029,12 @@ async function makeImageEntriesPrimary(file,index,total=1,meta={}){
   const out=[];
   for(let i=0;i<multi.length;i++){
    const isSideways=(!!sideways||touchingPair)&&!projection;
-   const safeQuad=padTwoCardQuad(multi[i].quad,multi[1-i]?.quad,original);
+   const sourceVerified=cropMode()==='smart'?multi[i].physicallyVerified===true:(verified||(isSideways&&multi[i].physicallyVerified===true));
+   const safeQuad=padTwoCardQuad(multi[i].quad,multi[1-i]?.quad,original,{conservative:!sourceVerified&&(uncertainPair||!!projection)});
    const fixed=await normalizeKnownCard(original,safeQuad,
     (projection?'2 tessere da proiezioni indipendenti':isSideways?'2 tessere verticali separate':'2 tessere rilevate')+' · tessera '+(i+1),
     multi[i].confidence,{multiSafe:true,
-     sourceVerified:cropMode()==='smart'?multi[i].physicallyVerified===true:(verified||(isSideways&&multi[i].physicallyVerified===true)),
+     sourceVerified,
      // The number of uploaded photos does not determine a card's identity.
      // Classify only from actual document evidence, never batch position.
      cardKind:'generic',

@@ -39,8 +39,36 @@ assert.ok(source.includes("fixed.manualPending=true;fixed.cropVerified=false;fix
  'uncertain pair cannot become export-ready automatically');
 assert.ok(source.includes("if(entries.some(e=>e.manualPending===true))"),
  'PDF export must reject pending previews');
-assert.ok(source.includes("e.manualPending=false;const q=qualityAudit(e.processed,null);"),
- 'full photo recovery clears pending state');
-assert.ok(source.includes("e.sourceQuad=rotatedQuad(editQuad,(360-editRotation)%360);e.manualPending=false;"),
- 'manually accepted corner correction clears pending state');
+// Manual commit moved to docfix-manual-edit.js. Exercise the actual
+// delegated operation rather than looking for obsolete inline strings.
+assert.ok(source.includes('window.DocFixManualEdit?.commit(e,editSource,editRotation,editQuad,mode,'));
+const win={};new Function('window',fs.readFileSync(path.join(__dirname,'app/docfix-manual-edit.js'),'utf8'))(win);
+const commit=win.DocFixManualEdit.commit;
+for(const mode of ['full','crop']){
+ const e={original,processed:{width:120,height:80},manualPending:true,cropVerified:false};
+ const ok=commit(e,original,0,pair[0].quad,mode,{validQuad:scanner.validQuad,rotatedQuad:x=>x,crop:()=>({width:200,height:120}),quality:()=>({issues:[],review:false})});
+ assert.equal(ok,true);assert.equal(e.manualPending,false);assert.equal(e.cropVerified,mode==='crop'?true:undefined);
+}
+const pending={original,processed:{width:120,height:80},manualPending:true,cropVerified:false};
+assert.equal(commit(pending,original,0,null,'crop',{validQuad:scanner.validQuad}),false);
+assert.equal(pending.manualPending,true);assert.equal(pending.cropVerified,false);
 console.log('DocFix paired screenshot recovery PASS: 2 previews on audit uncertainty, export blocked, verified pair unchanged');
+
+const start=source.indexOf('function padTwoCardQuad('),end=source.indexOf('function safeRefineMultiQuad(',start);
+assert.ok(start>=0&&end>start);
+const area=a=>Math.abs(a.reduce((sum,z,i)=>sum+z.x*a[(i+1)%4].y-z.y*a[(i+1)%4].x,0))/2;
+const pad=new Function('window',source.slice(start,end)+';return padTwoCardQuad;')({DocFixScanner:{...scanner,area}});
+const first=q(.15,.12,.85,.39),second=q(.15,.51,.85,.78);
+const normal=pad(first,second,original),wide=pad(first,second,original,{conservative:true});
+assert.ok(Math.abs(normal[2].y-(.39+.27*.047))<1e-9);
+assert.ok(Math.abs(wide[2].y-(.39+.27*.075))<1e-9);
+assert.ok(wide[2].y<second[0].y);assert.ok(wide[0].x<=first[0].x);
+for(const [a,b] of [[first,q(.15,.391,.85,.661)],[q(.15,.15,.45,.65),q(.451,.15,.751,.65)],[q(.02,.02,.72,.28),q(.02,.4,.72,.66)]]){
+ const c=pad(a,b,original,{conservative:true});
+ assert.ok(c.every(z=>z.x>=0&&z.y>=0&&z.x<=1&&z.y<=1));
+ assert.ok(area(c)>=area(a)*.999);
+ const ov=Math.max(0,Math.min(c[2].x,b[2].x)-Math.max(c[0].x,b[0].x))*Math.max(0,Math.min(c[2].y,b[2].y)-Math.max(c[0].y,b[0].y));
+ assert.ok(ov<=1e-8);
+}
+assert.ok(source.includes('conservative:!sourceVerified&&(uncertainPair||!!projection)'));
+console.log('PASS conservative two-card padding: old verified margin retained, weak bottom protected, adjacent and frame guards');
