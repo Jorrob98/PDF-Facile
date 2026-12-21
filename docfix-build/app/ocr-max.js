@@ -955,7 +955,7 @@ function detectMrzRows(c){
   return mrzRowRects(g.getImageData(0,0,scratch.width,scratch.height).data,scratch.width,scratch.height);
  }catch{return null;}finally{if(scratch&&scratch!==c)scratch.width=scratch.height=1;}
 }
-async function readMrzRows(source,rects,current,read){
+async function readMrzRows(source,rects,current,read,{rawLineRetry=false}={}){
  if(!Array.isArray(rects)||rects.length!==3||typeof read!=='function')return null;
  const records=[];
  for(const threshold of [false,true]){
@@ -965,10 +965,16 @@ async function readMrzRows(source,rects,current,read){
    let zone=null;
    try{
     zone=permitZone(source,rect,2,threshold);
-    const r=await read(zone,threshold);
-    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100)return null;
-    const line=String(r.text||'').trim().toUpperCase().replace(/ /g,'');
-    if(!/^[A-Z0-9<]{30}$/.test(line))return null;
+    const normalize=r=>String(r?.text||'').trim().toUpperCase().replace(/ /g,'');
+    let r=await read(zone,threshold,'7'),line=normalize(r);
+    if(!current())return null;
+    // Raw-line mode bypasses Tesseract line segmentation heuristics.
+    // Retry only malformed length/shape, not an already complete reading.
+    // Never use it to resolve disagreement, repair symbols or bypass confidence.
+    if(rawLineRetry===true&&!/^[A-Z0-9<]{30}$/.test(line)){
+     r=await read(zone,threshold,'13');line=normalize(r);
+    }
+    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100||!/^[A-Z0-9<]{30}$/.test(line))return null;
     lines.push(line);
    }finally{if(zone&&zone!==source)zone.width=zone.height=1;}
   }
@@ -1027,7 +1033,7 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
    const rects=detectMrzRows(c);
    if(!rects)return null;
    if(!w)w=await worker();
-   const record=await readMrzRows(c,rects,current,zone=>recognizeOne(w,zone,'7',false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'));
+   const record=await readMrzRows(c,rects,current,(zone,threshold,psm)=>recognizeOne(w,zone,psm,false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'),{rawLineRetry:true});
    if(!record||[...observed.keys()].some(k=>k!==JSON.stringify(record)))return null;
    return current()?record:null;
   }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}

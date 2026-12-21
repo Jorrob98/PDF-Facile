@@ -63,3 +63,31 @@ async function run(results,{best='',hint={type:'cie',side:'retro'},readText=m,en
   console.log('PASS MRZ row detection, missing-row veto, double-read consensus, disagreement, low confidence and cancellation');
  }
  rowRead().catch(e=>{console.error(e);process.exitCode=1;});
+
+ // Raw-line retry is bounded, does not repair characters, and cannot
+ // override a valid-length disagreement or low confidence.
+ async function rawLineCases(){
+  const source={width:640,height:400},made=[];
+  const parse=new Function('permitZone',clip('function cfValid(','function signals(')+clip('async function readMrzRows(','async function recoverTd1Zone(')+';return readMrzRows;')(()=>{const c={width:100,height:50};made.push(c);return c;});
+  for(const mode of ['retry','malformed-both','low-retry','valid-low','conflict','cancel']){
+   let row=0,attempts=[],active=true;
+   const result=await parse(source,rects,()=>active,async(zone,threshold,psm)=>{
+    attempts.push(psm);
+    const line=(threshold&&mode==='conflict'?alt:m).split('\n')[row%3];
+    if(psm==='7'&&['retry','malformed-both','low-retry','cancel'].includes(mode)){
+     if(mode==='cancel')active=false;
+     return {text:line+'<<<',confidence:95};
+    }
+    if(psm==='13'&&mode==='malformed-both')return {text:'BAD',confidence:99};
+    row++;
+    return {text:line,confidence:mode==='low-retry'||mode==='valid-low'?74:95};
+   },{rawLineRetry:true});
+   assert.equal(result?.number??null,mode==='retry'?'XX1234567':null);
+   assert.ok(attempts.length<=12);
+   if(mode==='retry')assert.equal(attempts.length,12);
+   if(['valid-low','conflict','cancel'].includes(mode))assert.ok(!attempts.includes('13'));
+   assert.ok(made.every(c=>c.width===1&&c.height===1));
+  }
+  console.log('PASS 6 raw-line MRZ retry cases: strict checksums, bounded retries, no conflict override');
+ }
+ rawLineCases().catch(e=>{console.error(e);process.exitCode=1;});
