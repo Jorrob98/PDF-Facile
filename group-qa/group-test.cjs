@@ -1,32 +1,32 @@
 'use strict';
 module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const hash=async c=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height).data))).join(',');
- // Direct physical audit on new source pixels: one high-contrast card and
- // one deliberately borderless candidate. No invented proof or personal data.
- const mixedCanvas=document.createElement('canvas');mixedCanvas.width=1200;mixedCanvas.height=1800;
- const mg=mixedCanvas.getContext('2d',{alpha:false});mg.fillStyle='#414346';mg.fillRect(0,0,1200,1800);
- mg.fillStyle='#e7d4a0';mg.fillRect(150,180,900,560);
- mg.fillStyle='#17212a';mg.fillRect(240,290,450,28);mg.fillRect(240,420,310,25);
- const rect=(l,t,r,b)=>[{x:l/1200,y:t/1800},{x:r/1200,y:t/1800},{x:r/1200,y:b/1800},{x:l/1200,y:b/1800}];
- const mixedCandidates=[{quad:rect(150,180,1050,740),confidence:.88},{quad:rect(150,970,1050,1530),confidence:.88}];
- const beforeMixed=await hash(mixedCanvas);
- const mixedProof=window.DocFixPairProof.verifyProtected(mixedCanvas,mixedCandidates);
- check(Array.isArray(mixedProof)&&mixedProof.length===2,'Actual dual-scale proof missing');
- check(mixedProof[0].physicallyVerified===true&&mixedProof[1].physicallyVerified===false,'Borderless candidate approved');
- const scan=window.DocFixScanner;
- const original=mixedCanvas;
- const entriesLocal=mixedCandidates.map((c,i)=>({kind:'raster',original,processed:scan.process(original,{crop:true,quad:c.quad,rotation:0,filter:'original',strength:0},4200),sourceIndex:1,twoUp:true,splitCount:2,splitSlot:i,manualPending:true,cropVerified:false,geometryReview:true,orientationReview:true,rotation:0,sourceQuad:c.quad}));
- const before=entriesLocal.map(e=>e.processed),secondHash=await hash(before[1]);
- const start=performance.now();
- check(confirmProtectedTwoUp(entriesLocal),'Actual recovered preview commit failed');
- const elapsed=Math.round(performance.now()-start);
- check(entriesLocal[0].cropVerified===true&&!entriesLocal[0].manualPending&&!entriesLocal[0].geometryReview,'Verified card stayed pending');
- check(entriesLocal[1].manualPending===true&&!entriesLocal[1].cropVerified,'Unverified card approved');
- check(entriesLocal[0].orientationReview===true,'Orientation uncertainty cleared incorrectly');
- check(entriesLocal[0].processed!==before[0]&&before[0].width===1,'Superseded preview not released');
- check(entriesLocal[1].processed===before[1]&&await hash(before[1])===secondHash,'Other preview changed');
- check(await hash(original)===beforeMixed,'Original changed');
- entriesLocal.forEach(e=>e.processed.width=e.processed.height=1);
- return {scope:'actual Electron dual-resolution audit and original-source rewarp on synthetic pixels',verified:1,pending:1,originalPixelsUnchanged:true,neighbourUnchanged:true,orientationReviewRetained:true,elapsedMs:elapsed};
- }
+ const api=window.__DocFixEhicQA;check(api,'Missing private OCR hook');
+ const cfBase='TSTXXX90A01Z999',odd=[1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
+ const expected=cfBase+String.fromCharCode(65+[...cfBase].reduce((n,c,i)=>n+(i%2?(c>='0'&&c<='9'?+c:c.charCodeAt(0)-65):odd[c>='0'&&c<='9'?+c:c.charCodeAt(0)-65]),0)%26);
+ const source=document.createElement('canvas');source.width=1800;source.height=650;
+ const g=source.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,1800,650);g.fillStyle='#101010';
+ g.font='bold 34px Arial';g.fillText('FACSIMILE - TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',32,70);
+ g.font='30px Arial';g.fillText('6 Numero identificazione personale',32,280);g.fillText('7 Numero identificazione istituzione',960,280);
+ g.font='bold 46px monospace';g.fillText(expected,32,340);g.fillText('ENTE00001',960,340);
+ const pixels=()=>g.getImageData(0,0,source.width,source.height).data;
+ const hash=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pixels()))).join(',');
+ const before=await hash(),report=[];const start=performance.now(),w=await api.worker();let alternative=null;
+ try{
+  alternative=document.createElement('canvas');alternative.width=source.width;alternative.height=source.height;
+  const a=alternative.getContext('2d',{alpha:false});a.filter='grayscale(1) contrast(1.15)';a.drawImage(source,0,0);
+  for(const [name,c,psm] of [['natural',source,'6'],['contrast',alternative,'6']]){
+   const r=await api.recognizeOne(w,c,psm,true);
+   const zones=r.codedZones||[];
+   report.push({...r,name});
+   check(zones.filter(z=>z.kind==='fiscal').length===1,'Actual numbered label not isolated in '+name+' confidence='+r.confidence+' zones='+JSON.stringify(zones));
+   check(zones.find(z=>z.kind==='fiscal').rect[2]<.53,'Institution column crossed');
+  }
+  const target=api.codedZoneTarget(report,{type:'cf',side:'retro'},[]);
+  check(target?.kind==='fiscal','Two-pass fiscal geometry missing');
+  const review=await api.reviewCodedIdentifier(source,target,()=>true);
+  check(review?.reviewOnly===true&&review.value===expected,'Checksum-valid review-only identifier not recovered');
+  check(await hash()===before,'Original pixels changed');
+  return {scope:'actual native TSV and production fiscal reread on fabricated two-column layout',passes:report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones.length})),reviewOnly:true,correct:true,confidence:review.confidence,originalPixelsUnchanged:true,elapsedMs:Math.round(performance.now()-start)};
+ }finally{if(alternative)alternative.width=alternative.height=1;source.width=source.height=1;await api.releaseWorkerNow();}
+};
