@@ -1,4 +1,4 @@
-name: DocFix Windows strict two-photo ordering (no publication)
+name: DocFix Windows photo residual and MRZ row safety (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,19 +21,19 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '96e80371837dd84349d73a930db9503dbf6aebe3'
+          ref: '62605ebae2a54dfca71b75d4bc0e0d0cd77122be'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and new two-photo ordering regressions
+      - name: Verify pinned laboratory source and new photo-region and MRZ row regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '96e80371837dd84349d73a930db9503dbf6aebe3'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '8ca96d888aaea751cffbcc362c5a746c8a85561c'){throw 'DocFix tree changed'}
-          node qa-complex-pairing-183.cjs
-          if($LASTEXITCODE -ne 0){throw 'Cross-photo ordering regression failed'}
-          node qa-mixed-pairing-178.cjs
-          if($LASTEXITCODE -ne 0){throw 'Mixed ordering regression failed'}
+          if((git rev-parse HEAD) -ne '62605ebae2a54dfca71b75d4bc0e0d0cd77122be'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '2fdb763c443cb4abd9fb33f96db971186b1a9be1'){throw 'DocFix tree changed'}
+          node lab/qa-rotated-region-fallback.cjs
+          if($LASTEXITCODE -ne 0){throw 'Photo region regression failed'}
+          node qa-mrz-consensus-197.cjs
+          if($LASTEXITCODE -ne 0){throw 'MRZ row regression failed'}
