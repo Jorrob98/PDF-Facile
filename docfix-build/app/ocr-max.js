@@ -504,6 +504,32 @@ function codedIdentifierZones(tsv,w,h){
   if(!groups.has(id))groups.set(id,[]);groups.get(id).push(z);words.push(z);
  }
  const out=[];
+ // Fiscal-code anchor: exact printed label plus a single adjacent 16-character
+ // token, never a free search for an arbitrary number. Include a separate
+ // label row immediately above a value, provided the geometry is unambiguous.
+ if(new Set(words.map(z=>z.page)).size===1){
+  const validToken=z=>/^[A-Z0-9]{16}$/i.test(z.text)&&z.b-z.y>=6&&(z.r-z.x)/(z.b-z.y)>=3.5&&(z.r-z.x)/(z.b-z.y)<=20;
+  const labels=[['CODICE','FISCALE'],['FISCAL','CODE'],['NUMERO','IDENTIFICAZIONE','PERSONALE']];
+  const emit=b=>{
+   const pad=Math.max(2,Math.round((b.b-b.y)*.18)),x0=b.x-pad,y0=b.y-pad,x1=b.r+pad,y1=b.b+pad;
+   if(x0<0||y0<0||x1>w||y1>h||words.some(z=>z!==b&&z.page===b.page&&z.x<x1&&z.r>x0&&z.y<y1&&z.b>y0))return;
+   out.push({kind:'fiscal',rect:[x0/w,y0/h,x1/w,y1/h]});
+  };
+  for(const g of groups.values())for(const label of labels){
+   const n=label.length;
+   if(g.length!==n&&g.length!==n+1)continue;
+   const a=g.slice(0,n);
+   if(a.some((z,i)=>z.word!==i+1||z.conf<80||z.text.toUpperCase().replace(/[:.]$/,'')!==label[i]))continue;
+   const l=Math.min(...a.map(z=>z.x)),r=Math.max(...a.map(z=>z.r)),t=Math.min(...a.map(z=>z.y)),b=Math.max(...a.map(z=>z.b)),height=b-t;
+   if(height<6||a.some(z=>Math.abs((z.y+z.b)-(t+b))>height))continue;
+   if(g.length===n+1){
+    const v=g[n];if(v.word===n+1&&validToken(v)&&v.x>=r&&v.x-r<=4*height&&Math.abs((v.y+v.b)-(t+b))<=Math.max(height,v.b-v.y))emit(v);
+   }else{
+    const nearby=words.filter(z=>validToken(z)&&z.y>=b&&z.y-b<=1.8*height&&Math.abs(z.x-l)<=Math.max(3,2*height));
+    if(nearby.length===1)emit(nearby[0]);
+   }
+  }
+ }
  for(const g of groups.values()){
   if(g.length!==2)continue;
   const [a,b]=g;
@@ -519,21 +545,23 @@ function codedIdentifierZones(tsv,w,h){
  return out.filter(z=>out.filter(x=>x.kind===z.kind).length===1);
 }
 function codedZoneTarget(results,hint,fields){
- const kind=hint?.type==='licence'&&hint.side==='fronte'?'licence':['registration','du'].includes(hint?.type)?'plate':null;
+ const kind=hint?.type==='licence'&&hint.side==='fronte'?'licence':['registration','du'].includes(hint?.type)?'plate':(['cie','cf','id-td1'].includes(hint?.type)&&['fronte','retro'].includes(hint.side))?'fiscal':null;
  if(!kind)return null;
- const name=kind==='plate'?'Targa (A)':'Numero patente (5)';
- if((fields||[]).some(f=>f.name===name))return null;
+ const name=kind==='plate'?'Targa (A)':kind==='fiscal'?'Codice fiscale':'Numero patente (5)';
+ if((fields||[]).some(f=>kind==='fiscal'?['cf-checksum','cf-consensus'].includes(f.source):f.name===name))return null;
+ const observed=kind==='fiscal'?[...new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]))]:[];
+ if(observed.length>1)return null;
  const anchors=[];
  for(const r of results||[]){
-  if(!r?.name||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
-  const matches=(r.codedZones||[]).filter(z=>z?.kind===kind&&Array.isArray(z.rect)&&z.rect.length===4&&z.rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&z.rect[2]>z.rect[0]&&z.rect[3]>z.rect[1]);
+  if(typeof r?.name!=='string'||!r.name.trim()||!Number.isFinite(r.confidence)||r.confidence<80||r.confidence>100)continue;
+  const matches=(Array.isArray(r.codedZones)?r.codedZones:[]).filter(z=>z?.kind===kind&&Array.isArray(z.rect)&&z.rect.length===4&&z.rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&z.rect[2]>z.rect[0]&&z.rect[3]>z.rect[1]);
   if(matches.length===1)anchors.push({name:r.name,rect:matches[0].rect});
  }
  if(new Set(anchors.map(a=>a.name)).size<2)return null;
  const a=anchors[0].rect;
  const iou=(a,b)=>{const area=r=>(r[2]-r[0])*(r[3]-r[1]),i=Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));return i/(area(a)+area(b)-i);};
  if(anchors.some(b=>iou(a,b.rect)<.70))return null;
- return {kind,name,rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
+ return {kind,name,...(kind==='fiscal'?{observed}:{}),rect:[Math.min(...anchors.map(b=>b.rect[0])),Math.min(...anchors.map(b=>b.rect[1])),Math.max(...anchors.map(b=>b.rect[2])),Math.max(...anchors.map(b=>b.rect[3]))]};
 }
 // The two independent zone reads are strictly review-only, including when
 // the full-page identifier was contradictory. Never modify structured fields.
@@ -547,7 +575,7 @@ async function reviewCodedIdentifier(source,target,current,read=null){
   const engine=read?null:await worker();
   // Moderate contrast and a different raster scale for licence identifiers;
   // retain the already validated plate rereading path.
-  const variants=target.kind==='licence'?[['none','7',4],['grayscale(1) contrast(1.12)','7',3]]:[['none','7',4],['grayscale(1) contrast(1.7)','7',4]];
+  const variants=target.kind==='fiscal'?[['grayscale(1)','7',3],['grayscale(1) contrast(1.25)','7',2]]:target.kind==='licence'?[['none','7',4],['grayscale(1) contrast(1.12)','7',3]]:[['none','7',4],['grayscale(1) contrast(1.7)','7',4]];
   for(const [filter,psm,maxScale] of variants){
    const scale=Math.min(maxScale,1400/sw,180/sh),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale));
    if(!current())return null;
@@ -555,9 +583,9 @@ async function reviewCodedIdentifier(source,target,current,read=null){
    try{
     const g=c.getContext('2d',{alpha:false,willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter=filter;g.drawImage(source,sx,sy,sw,sh,20,20,w,h);g.filter='none';
     const r=read?await read(c,psm,alphabet):await recognizeOne(engine,c,psm,false,alphabet);
-    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<50||r.confidence>100)return null;
+    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<(target.kind==='fiscal'?75:50)||r.confidence>100)return null;
     const value=String(r.text||'').trim().toUpperCase();
-    if(target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
+    if(target.kind==='fiscal'?(!cfValid(value)||!Array.isArray(target.observed)||target.observed.some(v=>v!==value)):target.kind==='plate'?!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(value):!(/^[A-Z0-9]{7,16}$/.test(value)&&/[0-9]/.test(value)))return null;
     values.push(value);confidences.push(r.confidence);
    }finally{c.width=c.height=1;}
   }

@@ -55,7 +55,7 @@ assert.equal(get(pair('4a. 29-02-2024','4A: 29/02/2024'),lic)[0][1],'29/02/2024'
 assert.ok(src.includes('codedFieldConsensus(local.results,result.documentHint,errors)'));
 console.log('PASS 17 harmonised-field scenarios: strict document profile, two-pass agreement, date validity and conflict veto');
 
-const zoneCode=clip('function codedIdentifierZones(','async function recognizeOne(');
+const zoneCode=clip('function cfValid(','function td1Check(')+clip('function codedIdentifierZones(','async function recognizeOne(');
 const zoneApi=new Function(zoneCode+';return {codedIdentifierZones,codedZoneTarget};')();
 const header='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
 const row=(word,x,y,w,h,conf,text,line=1)=>[5,1,1,1,line,word,x,y,w,h,conf,text].join('\t');
@@ -142,3 +142,29 @@ const present=new Function(clip('function fieldChips(','function modal(')+';retu
 const empty=present({},[]);assert.ok(empty.includes('Nessun campo strutturato disponibile'));assert.ok(!empty.includes('ocr-raw-section'));
 const display=present({plates:['ZZ123ZZ','ZZ123ZZ'],cfs:['<script>']},[{name:'Targa (A)',value:'ZZ999ZZ',source:'ocr-coded-consensus',confidence:.68}]);
 assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<details class="ocr-raw-section">'));assert.ok(display.includes('NON verificate'));assert.ok(display.indexOf('ZZ999ZZ')<display.indexOf('<details'));assert.ok(display.indexOf('ZZ123ZZ')>display.indexOf('<details'));assert.equal(display.split('ZZ123ZZ').length,2);assert.ok(display.includes('&lt;script&gt;'));assert.ok(!display.includes('<script>'));assert.ok(src.includes('fieldChips(s,r.structuredFields)'));console.log('PASS OCR review presentation: distinct structured and raw values, escaped text, deduplication and empty state');
+
+ // Explicit labels, isolated fiscal code geometry, formal calendar/checksum
+ // and full-page conflicts. Never promote the reread to structured fields.
+ const cf=fiscal15(base),otherCf=fiscal15('TSTXXX90A02Z999');
+ const inline=[header,row(1,20,40,58,18,95,'CODICE'),row(2,82,40,58,18,95,'FISCALE'),row(3,155,40,220,18,63,cf)].join('\n');
+ const below=[header,row(1,20,40,58,18,95,'CODICE'),row(2,82,40,58,18,95,'FISCALE'),row(1,20,66,220,18,63,cf,2)].join('\n');
+ const fz=zoneApi.codedIdentifierZones(inline,500,200),bz=zoneApi.codedIdentifierZones(below,500,200);
+ assert.equal(fz.length,1);assert.equal(fz[0].kind,'fiscal');assert.equal(bz[0].kind,'fiscal');
+ for(const malformed of [inline.replace('FISCALE','ALTRO'),inline.replace('\t95\tCODICE','\t79\tCODICE'),inline.replace('\t155\t40','\t400\t40'),below+'\n'+row(2,25,90,220,18,70,otherCf,3)])assert.deepEqual(zoneApi.codedIdentifierZones(malformed,500,200),[]);
+ const fh={type:'cf',side:'fronte'},fr=[{name:'natural',confidence:90,codedZones:fz,text:''},{name:'contrast',confidence:92,codedZones:fz,text:''}];
+ const ft=zoneApi.codedZoneTarget(fr,fh,[]);assert.ok(ft);assert.equal(ft.kind,'fiscal');assert.equal(ft.name,'Codice fiscale');
+ assert.equal(zoneApi.codedZoneTarget(fr,du,[]),null);
+ assert.equal(zoneApi.codedZoneTarget(fr,fh,[{source:'cf-checksum'}]),null);
+ assert.equal(zoneApi.codedZoneTarget([{...fr[0],text:cf},{...fr[1],text:otherCf}],fh,[]),null);
+ assert.equal(zoneApi.codedZoneTarget([{...fr[0],name:' '},fr[1]],fh,[]),null);
+ async function fiscalReread(){
+  const made=[],source={width:500,height:200},doc={createElement(){const c={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){}})};made.push(c);return c;}};
+  const fn=new Function('document',zoneCode+';return reviewCodedIdentifier;')(doc);
+  for(const [a,b,confidence,observed,ok] of [[cf,cf,80,[],true],[cf,cf,75,[],true],[cf,cf,74,[],false],[cf,otherCf,95,[],false],[cf,cf,95,[otherCf],false],['AAAAAAAAAAAAAAAA','AAAAAAAAAAAAAAAA',95,[],false]]){
+   let count=0;const r=await fn(source,{...ft,observed},()=>true,async()=>({text:[a,b][count++],confidence}));
+   assert.equal(!!r,ok);if(r){assert.equal(r.reviewOnly,true);assert.equal(r.value,cf);}
+  }
+  assert.ok(made.every(c=>c.width===1&&c.height===1));assert.equal(source.width,500);
+  console.log('PASS fiscal targeted review: 2 label geometries, 4 malformed labels, 4 target vetoes and 6 double-read cases; no structured promotion');
+ }
+ fiscalReread().catch(e=>{console.error(e);process.exitCode=1;});
