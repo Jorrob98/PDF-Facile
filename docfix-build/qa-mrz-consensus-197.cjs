@@ -32,3 +32,34 @@ async function run(results,{best='',hint={type:'cie',side:'retro'},readText=m,en
  assert.deepEqual(api.resolveVerifiedFields(fields,[p('natural',m+'\n'+alt)],errors),fields.slice(1));assert.equal(errors.length,1);
  console.log('PASS MRZ independent consensus, ambiguous-pass veto, permit support, zone avoidance, raw field retention');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+ // Three synthetic MRZ-like text rows; barcode above, no hidden identity data.
+ const rows=new Function(clip('function mrzRowRects(','function detectMrzRows(')+';return mrzRowRects;')();
+ function bands(mode){
+  const w=640,h=400,d=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const line=[284,316,348].some((a,i)=>!(mode==='missing'&&i===1)&&y>=a&&y<a+18);
+   const bar=y>=237&&y<252;
+   const ink=(line||bar)&&x%18<7&&x>30&&x<610;
+   const v=ink?35:220,i=(y*w+x)*4;d.set([v,v,v,255],i);
+  }
+  return d;
+ }
+ const rects=rows(bands('ok'),640,400);assert.equal(rects?.length,3);assert.equal(rows(bands('missing'),640,400),null);
+ async function rowRead(){
+  const original={width:640,height:400},made=[];
+  const parse=new Function('permitZone',clip('function cfValid(','function signals(')+clip('async function readMrzRows(','async function recoverTd1Zone(')+';return readMrzRows;')(()=>{const c={width:100,height:50};made.push(c);return c;});
+  for(const mode of ['ok','conflict','short','low','cancel']){
+   let calls=0,active=true;
+   const value=await parse(original,rects,()=>active,async()=>{
+    const i=calls++%3,variant=calls>3&&mode==='conflict'?alt:m;
+    if(mode==='cancel'&&calls===3)active=false;
+    return {text:mode==='short'&&calls===2?'BAD':variant.split('\n')[i],confidence:mode==='low'&&calls===2?74:95};
+   });
+   assert.equal(value?.number??null,mode==='ok'?'XX1234567':null);
+   assert.ok(made.every(c=>c.width===1&&c.height===1));
+   assert.equal(original.width,640);
+  }
+  console.log('PASS MRZ row detection, missing-row veto, double-read consensus, disagreement, low confidence and cancellation');
+ }
+ rowRead().catch(e=>{console.error(e);process.exitCode=1;});

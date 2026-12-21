@@ -887,6 +887,70 @@ function repaint(){try{host()?.repaint?.()}catch{}}
 // Secondary read of the bottom of a verified, oriented Italian ID card.
 // The crop is temporary. Two agreeing checksum-valid zone reads are required;
 // never replace the displayed text, rotate a page or infer its exact type.
+// Find three equally spaced text bands near the bottom of an already
+// verified landscape card. A barcode or a missing band is not an MRZ.
+function mrzRowRects(d,w,h){
+ if(!d||!Number.isInteger(w)||!Number.isInteger(h)||w<240||h<150||w*h>1200000||d.length!==w*h*4)return null;
+ const x0=Math.floor(w*.05),x1=Math.ceil(w*.95),radius=Math.max(3,Math.round(w*.012)),scores=new Float32Array(h),prefix=new Float32Array(w+1);
+ for(let y=Math.floor(h*.55);y<h;y++){
+  prefix[0]=0;
+  for(let x=0;x<w;x++){const i=(y*w+x)*4;prefix[x+1]=prefix[x]+.299*d[i]+.587*d[i+1]+.114*d[i+2];}
+  let count=0;
+  for(let x=x0;x<x1;x++){const l=Math.max(0,x-radius),r=Math.min(w,x+radius+1),v=prefix[x+1]-prefix[x];if((prefix[r]-prefix[l])/(r-l)-v>18)count++;}
+  scores[y]=count/(x1-x0);
+ }
+ const bands=[];
+ let start=-1;
+ for(let y=Math.ceil(h*.58);y<=h;y++){
+  let sum=0;for(let j=-2;j<=2;j++)sum+=scores[Math.max(0,Math.min(h-1,y+j))];
+  const active=y<h&&sum/5>.16;
+  if(active&&start<0)start=y;
+  if(!active&&start>=0){const end=y-1,n=end-start+1;if(n>=h*.012&&n<=h*.085)bands.push({start,end,n,center:(start+end)/2});start=-1;}
+ }
+ const triples=[];
+ for(let i=0;i+2<bands.length;i++){
+  const a=bands.slice(i,i+3),d1=a[1].center-a[0].center,d2=a[2].center-a[1].center;
+  if(d1<h*.035||d2<h*.035||d1>h*.13||d2>h*.13||Math.max(d1,d2)/Math.min(d1,d2)>1.25||Math.max(...a.map(b=>b.n))/Math.min(...a.map(b=>b.n))>1.55||a[2].end<h*.80)continue;
+  const pad=Math.max(2,Math.floor(Math.min(d1,d2)*.12));
+  if(a[0].start-pad<0||a[2].end+pad>=h||a.some((b,i)=>i>0&&b.start-pad<=a[i-1].end+pad))continue;
+  triples.push(a.map(b=>[.015,(b.start-pad)/h,.985,(b.end+pad+1)/h]));
+ }
+ return triples.length===1?triples[0]:null;
+}
+function detectMrzRows(c){
+ let scratch=null;
+ try{
+  const scale=Math.min(1,1000/Math.max(c.width,c.height));
+  scratch=makeCanvas(c,c.width*scale,c.height*scale);
+  if(!scratch||scratch===c)return null;
+  const g=scratch.getContext('2d',{willReadFrequently:true});
+  return mrzRowRects(g.getImageData(0,0,scratch.width,scratch.height).data,scratch.width,scratch.height);
+ }catch{return null;}finally{if(scratch&&scratch!==c)scratch.width=scratch.height=1;}
+}
+async function readMrzRows(source,rects,current,read){
+ if(!Array.isArray(rects)||rects.length!==3||typeof read!=='function')return null;
+ const records=[];
+ for(const threshold of [false,true]){
+  const lines=[];
+  for(const rect of rects){
+   if(!current())return null;
+   let zone=null;
+   try{
+    zone=permitZone(source,rect,2,threshold);
+    const r=await read(zone,threshold);
+    if(!current()||!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100)return null;
+    const line=String(r.text||'').trim().toUpperCase().replace(/ /g,'');
+    if(!/^[A-Z0-9<]{30}$/.test(line))return null;
+    lines.push(line);
+   }finally{if(zone&&zone!==source)zone.width=zone.height=1;}
+  }
+  const record=validatedTD1(lines.join('\n'));
+  if(!record)return null;
+  records.push({record,lines:lines.join('\n')});
+ }
+ // Full row text must agree as well as the checksum-validated fields.
+ return current()&&records.length===2&&records[0].lines===records[1].lines?records[0].record:null;
+}
 async function recoverTd1Zone(entry,local,hint,current,read=null){
  const c=entry?.processed;
  if(!current()||!c?.width||!c?.height||entry.cropVerified!==true||entry.geometryReview||entry.orientationReview||
@@ -908,19 +972,37 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
  }
  let w=null;
  const results=[];
+ let zoneIncomplete=false;
  for(const threshold of [false,true]){
   if(!current())return null;
   let zone=null;
   try{
    zone=permitZone(c,[.015,.48,.985,.995],2,threshold);
    if(!read&&!w)w=await worker();
-   const r=read?await read(zone,threshold):await recognizeOne(w,zone,'6');
-   if(!current()||!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100)return null;
-   const mrz=validatedTD1(r.text);
-   if(!mrz)return null;
+   const r=read?await read(zone,threshold):await recognizeOne(w,zone,'6',false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<');
+   if(!current())return null;
+   const candidates=validatedTD1(r?.text,true);
+   if(candidates.length>1)return null;
+   if(candidates.length===1)observed.set(JSON.stringify(candidates[0]),candidates[0]);
+   if(observed.size>1)return null;
+   if(!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100||candidates.length!==1){zoneIncomplete=true;break;}
+   const mrz=candidates[0];
    results.push(mrz);
   }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
   finally{if(zone&&zone!==c)zone.width=zone.height=1;}
+ }
+ if(zoneIncomplete){
+  // The actual worker may try a bounded per-row rescue. The injected read
+  // callback used by unit tests remains a full-zone callback.
+  if(read||!current())return null;
+  try{
+   const rects=detectMrzRows(c);
+   if(!rects)return null;
+   if(!w)w=await worker();
+   const record=await readMrzRows(c,rects,current,zone=>recognizeOne(w,zone,'7',false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'));
+   if(!record||[...observed.keys()].some(k=>k!==JSON.stringify(record)))return null;
+   return current()?record:null;
+  }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
  }
  if(results.length!==2||JSON.stringify(results[0])!==JSON.stringify(results[1]))return null;
  // An independently valid full-page pass must not disagree.
