@@ -1,4 +1,4 @@
-name: DocFix Windows isolated EHIC colour channel recovery (no publication)
+name: DocFix Windows exact Italian EHIC label variants (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'e4aed6d0b32397cd281cf2098d64a03096f05e90'
+          ref: '98f1b1ee7f094c58c74581742a07feaf4cb3cb13'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed colour-channel review regressions
+      - name: Verify pinned laboratory source and exact printed label regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'e4aed6d0b32397cd281cf2098d64a03096f05e90'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '172d1d7d466c90a2bc4d68a3f99edfce45337f7e'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '98f1b1ee7f094c58c74581742a07feaf4cb3cb13'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '8e17ca2821dae9c85cb69e4a753a0389030c1b87'){throw 'DocFix tree changed'}
           node qa-ocr-fields-178.cjs
           if($LASTEXITCODE -ne 0){throw 'EHIC column regression failed'}
       - name: Prepare exact DocFix Electron and offline OCR dependencies
