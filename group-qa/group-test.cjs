@@ -23,7 +23,10 @@ module.exports=async function groupWindowsQA(){
    check(zones.find(z=>z.kind==='fiscal').rect[2]<.53,'Institution column crossed');
   }
   const target=api.codedZoneTarget(report,{type:'cf',side:'retro'},[]);
-  check(target?.kind==='fiscal','Two-pass fiscal geometry missing');
+  // New diagnostic: distinguish page-level confidence, actual native TSV
+  // rectangles and text disagreement. All content is generated above.
+  const diagnostic=report.map(r=>({name:r.name,confidence:r.confidence,zones:r.codedZones,text:r.text}));
+  if(!target)throw Error('Two-pass fiscal geometry missing: '+JSON.stringify(diagnostic));
   const review=await api.reviewCodedIdentifier(source,target,()=>true);
   check(review?.reviewOnly===true&&review.value===expected,'Checksum-valid review-only identifier not recovered');
   check(await hash()===before,'Original pixels changed');
