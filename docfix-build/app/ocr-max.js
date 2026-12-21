@@ -1079,6 +1079,8 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
   result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
   result.structuredFields=mergeDisplayFields(result.structuredFields,codedFieldConsensus(local.results,result.documentHint,errors));
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
+  if(entry.splitCount===2&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview)
+   result.photoPairEvidence=photoPairEvidence(local.results);
   const codedTarget=codedZoneTarget(local.results,result.documentHint,result.structuredFields);
   if(codedTarget&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview){
    result.codedReview=await reviewCodedIdentifier(entry.processed,codedTarget,current);
@@ -1263,9 +1265,78 @@ async function drain(){
   }
   return planVerifiedPairOrder(group);
  }
+ // Two complete photographs, each containing one side of a CIE and TS.
+ // Use exact identifiers from two named high-confidence readings, not
+ // visual position or a guessed identity. A C<ITA rear record is usable
+ // only when paired to the matching CIE front in the complete set.
+ function photoPairEvidence(results){
+  const observed=new Map(),votes=new Map();
+  for(const p of results||[]){
+   if(typeof p?.text!=='string')continue;
+   const h=classifyDocument(p.text,1),records=validatedTD1(p.text,true),found=[];
+   if(records.length>1)return null;
+   const cfs=[...new Set([...fiscalCandidates(p.text),...wrappedFiscalCandidates(p.text)])];
+   if(cfs.length>1)return null;
+   if(h.type==='cf'&&['fronte','retro'].includes(h.side)&&cfs.length===1)
+    found.push({type:'cf',side:h.side,id:cfs[0]});
+   if(h.type==='cie'&&h.side==='fronte'){
+    const ids=[...new Set(p.text.toUpperCase().match(/\b[A-Z]{2}\d{5}[A-Z]{2}\b/g)||[])];
+    if(ids.length>1)return null;
+    if(ids.length===1)found.push({type:'cie',side:'fronte',id:ids[0]});
+   }
+   if((h.type==='id-td1'||h.type==='cie')&&h.side==='retro'&&records.length===1&&records[0].documentCode==='C<'&&/^[A-Z]{2}\d{5}[A-Z]{2}$/.test(records[0].number))
+    found.push({type:'cie',side:'retro',id:records[0].number});
+   if(found.length>1)return null;
+   if(found.length!==1)continue;
+   const f=found[0],key=JSON.stringify(f);observed.set(key,f);
+   if(typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(p.confidence)||p.confidence<85||p.confidence>100)continue;
+   if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name);
+  }
+  if(observed.size!==1)return null;
+  const [key,value]=observed.entries().next().value;
+  return (votes.get(key)?.size||0)>=2?value:null;
+ }
+ function completeTwoPhotoPairSet(entries){
+  if(entries.length!==4)return null;
+  const groups=new Map(),canvases=new Set();
+  for(const e of entries){
+   const r=e?.ocrResult,f=r?.photoPairEvidence;
+   if(!e||e.kind!=='raster'||e.splitCount!==2||!Number.isInteger(e.sourceIndex)||e.sourceIndex<0||!e.original||!e.processed||
+    e.processed===e.original||canvases.has(e.processed)||e.manualPending||e.geometryReview||e.orientationReview||e.pageProtected||
+    e.manualSplitPair||e.contactGroup||e.pairGroup!=null||e.pairLabel||e.twoUp||e.threeUp||e.cropVerified!==true||e.ocrState!=='ready'||
+    !Number.isFinite(r?.confidence)||r.confidence<.90||r.confidence>1||!f||!['cie','cf'].includes(f.type)||!['fronte','retro'].includes(f.side)||
+    !(f.type==='cf'?cfValid(f.id):typeof f.id==='string'&&/^[A-Z]{2}\d{5}[A-Z]{2}$/.test(f.id))||
+    !Number.isInteger(e.splitSlot)||e.splitSlot<0||e.splitSlot>=2)return null;
+   const q=e.cardRecoveryAnchor;
+   if(!Array.isArray(q)||q.length!==4||Array.from(q).some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1))return null;
+   if(!groups.has(e.sourceIndex))groups.set(e.sourceIndex,[]);
+   groups.get(e.sourceIndex).push(e);canvases.add(e.processed);
+  }
+  if(groups.size!==2)return null;
+  const g=[...groups.values()];
+  if(g[0][0].original===g[1][0].original)return null;
+  for(const a of g){
+   if(a.length!==2||a[0].original!==a[1].original||a[0].splitSlot===a[1].splitSlot)return null;
+   const bounds=q=>[Math.min(...q.map(p=>p.x)),Math.min(...q.map(p=>p.y)),Math.max(...q.map(p=>p.x)),Math.max(...q.map(p=>p.y))];
+   const p=bounds(a[0].cardRecoveryAnchor),q=bounds(a[1].cardRecoveryAnchor);
+   if(p[2]<=p[0]||p[3]<=p[1]||q[2]<=q[0]||q[3]<=q[1]||Math.min(p[2],q[2])>Math.max(p[0],q[0])&&Math.min(p[3],q[3])>Math.max(p[1],q[1]))return null;
+   const [f,z]=a.map(e=>e.ocrResult.photoPairEvidence);
+   if(f.type===z.type||f.side!==z.side)return null;
+  }
+  const order=[];
+  for(const type of ['cie','cf']){
+   const a=entries.findIndex(e=>e.ocrResult.photoPairEvidence.type===type&&e.ocrResult.photoPairEvidence.side==='fronte');
+   const b=entries.findIndex(e=>e.ocrResult.photoPairEvidence.type===type&&e.ocrResult.photoPairEvidence.side==='retro');
+   if(a<0||b<0||entries[a].sourceIndex===entries[b].sourceIndex||entries[a].ocrResult.photoPairEvidence.id!==entries[b].ocrResult.photoPairEvidence.id)return null;
+   order.push(a,b);
+  }
+  if(new Set(order).size!==4)return null;
+  return {order,changed:order.some((i,j)=>i!==j),pairs:2};
+ }
  function planMixedPairOrder(entries){
   if(!Array.isArray(entries)||entries.length<2||entries.length>40||
      Array.from(entries).some(e=>!e)||new Set(entries).size!==entries.length)return null;
+  const across=completeTwoPhotoPairSet(entries);if(across)return across;
   const order=entries.map((_,i)=>i);
   const boundary=e=>e.kind==='vector'||(e.kind==='raster'&&e.pageProtected===true&&
     e.manualPending!==true&&!e.twoUp&&!e.threeUp&&Number(e.splitCount||1)===1);

@@ -28,3 +28,31 @@ for(const count of [4,6]){
  assert.ok(result.order.slice(0,count).every(i=>i<count));assert.ok(result.order.slice(count+1).every(i=>i>count));
 }
 console.log('PASS complete-photo pairing, all 744 permutations, partial and duplicate anchor rejection, PDF/source boundaries');
+
+ // Exactly two complete 2-card photographs: front/front and rear/rear.
+ // Test values are fabricated and are not copied from personal documents.
+ const cfBase='TSTXXX90A01Z999',odd=[1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
+ const cf=cfBase+String.fromCharCode(65+[...cfBase].reduce((n,c,i)=>n+(i%2?(c>='0'&&c<='9'?+c:c.charCodeAt(0)-65):odd[c>='0'&&c<='9'?+c:c.charCodeAt(0)-65]),0)%26);
+ const cross=(side,index)=>photo(2,index).map((e,i)=>({...e,ocrResult:{confidence:.97,photoPairEvidence:{type:i===0?'cie':'cf',side,id:i===0?'ZZ12345ZZ':cf}}}));
+ const front=cross('fronte',10),back=cross('retro',11),all=[...back,...front];
+ for(const p of permutations(all)){
+  const r=plan(p);assert.ok(r);assert.equal(r.pairs,2);assert.deepEqual(r.order.map(i=>p[i]),[front[0],back[0],front[1],back[1]]);
+ }
+ for(const change of [{manualPending:true},{cropVerified:false},{geometryReview:true},{orientationReview:true},{splitSlot:1},{contactGroup:true},{pairGroup:2},{ocrState:'working'},{pageProtected:true},{ocrResult:{confidence:.89,photoPairEvidence:all[0].ocrResult.photoPairEvidence}},{ocrResult:{confidence:.97,photoPairEvidence:{type:'cie',side:'retro',id:'ZZ54321ZZ'}}},{original:front[0].original},{cardRecoveryAnchor:all[1].cardRecoveryAnchor}]){
+  assert.equal(plan(all.map((e,i)=>i===0?{...e,...change}:e)),null);
+ }
+ assert.equal(plan(all.slice(1)),null);assert.equal(plan([...all,{kind:'vector'}]),null);
+ const evidence=new Function(clip('function cfValid(','function localScore(')+clip('function classifyDocument(','function labeledFields(')+clip('function photoPairEvidence(',' function completeTwoPhotoPairSet(')+';return photoPairEvidence;')();
+ const title='CARTA DI IDENTITA\nCOGNOME ESEMPIO\nNOME PROVA\nZZ12345ZZ',p=(text,name='natural',confidence=95)=>({text,name,confidence});
+ assert.deepEqual(evidence([p(title),p(title,'contrast')]),{type:'cie',side:'fronte',id:'ZZ12345ZZ'});
+ assert.equal(evidence([p(title),p(title)]),null);
+ assert.equal(evidence([p(title),p(title,'contrast',84)]),null);
+ assert.equal(evidence([p(title),p(title,'contrast'),p(title.replace('ZZ12345ZZ','ZZ54321ZZ'),'bw',40)]),null);
+ const ts='TESSERA SANITARIA\nCODICE FISCALE '+cf;
+ assert.deepEqual(evidence([p(ts),p(ts,'contrast')]),{type:'cf',side:'fronte',id:cf});
+ const check=s=>String([...s].reduce((n,c,i)=>n+(c==='<'?0:/\d/.test(c)?+c:c.charCodeAt(0)-55)*[7,3,1][i%3],0)%10);
+ const id='ZZ12345ZZ',birth='900101',expiry='301231',a='C<ITA'+id+check(id)+'<'.repeat(15),b=birth+check(birth)+'M'+expiry+check(expiry)+'ITA'+'<'.repeat(11);
+ const mrz=a+'\n'+b+check(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29))+'\n'+'ESEMPIO<<PROVA'.padEnd(30,'<');
+ assert.deepEqual(evidence([p(mrz),p(mrz,'contrast')]),{type:'cie',side:'retro',id});
+ assert.equal(evidence([p(mrz),p(mrz.replace('C<ITA','I<ITA'),'contrast')]),null);
+ console.log('PASS 24 cross-photo permutations, 15 boundary/identity vetoes and 7 exact identifier consensus scenarios');
