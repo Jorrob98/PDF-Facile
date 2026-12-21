@@ -274,3 +274,41 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
  ])assert.deepEqual(zoneApi.codedIdentifierZones(bad,500,200),[]);
  console.log('PASS '+count+' exact EHIC label variants and 5 malformed/low-confidence vetoes');
  }
+
+ {
+ const decode=new Function(clip('function cfValid(','function td1Check(')+clip('function fiscalBarcodeRGBA(','function fiscalBarcodeReview(')+';return fiscalBarcodeRGBA;')();
+ const w=1000,h=400;
+ // Independent explicit Code 39 patterns for this fabricated CF.
+ const symbols='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ*',patterns=[52,289,97,352,49,304,112,37,292,100,265,73,328,25,280,88,13,268,76,28,259,67,322,19,274,82,7,262,70,22,385,193,448,145,400,208,148];
+ const render=(segments)=>{
+  const d=new Uint8ClampedArray(w*h*4);for(let i=0;i<d.length;i+=4)d.set([230,230,230,255],i);
+  for(const [text,top,bottom,left=100] of segments){
+   let x=left;
+   for(const c of '*'+text+'*'){
+    const bits=patterns[symbols.indexOf(c)];
+    for(let i=0;i<9;i++){
+     const n=bits&(1<<(8-i))?6:2;
+     if(i%2===0)for(let y=top;y<bottom;y++)for(let j=x;j<x+n&&j<w;j++)d.set([65,65,65,255],(y*w+j)*4);
+     x+=n;
+    }
+    x+=2;
+   }
+  }
+  return d;
+ };
+ const good=render([[cf,125,205]]),before=good.slice(),r=decode(good,w,h);
+ assert.equal(r?.value,cf);assert.ok(r.rows>=3);assert.deepEqual(good,before);
+ const invalid=cf.slice(0,-1)+(cf.endsWith('A')?'B':'A');
+ for(const d of [render([]),render([[invalid,125,205]]),render([[cf,125,126]]),render([[cf,125,155],[otherCf,165,205]]),render([[cf,125,205,0]])])assert.equal(decode(d,w,h),null);
+ const made=[],source={width:w,height:h};
+ const review=new Function('makeCanvas',clip('function cfValid(','function td1Check(')+clip('function fiscalBarcodeRGBA(','async function reviewCodedIdentifier(')+';return fiscalBarcodeReview;')(()=>{const c={width:w,height:h,getContext:()=>({getImageData:()=>({data:good})})};made.push(c);return c;});
+ const hint={type:'cf',side:'retro'};
+ assert.equal(review(source,hint,[],[],()=>true)?.method,'code39');
+ assert.equal(review(source,hint,[{text:otherCf}],[],()=>true),null);
+ assert.equal(review(source,{type:'cie',side:'retro'},[],[],()=>true),null);
+ assert.equal(review(source,hint,[],[{source:'cf-checksum'}],()=>true),null);
+ assert.equal(review(source,hint,[],[],()=>false),null);
+ assert.ok(made.every(c=>c.width===1&&c.height===1));
+ assert.equal(source.width,w);
+ console.log('PASS Code 39 fiscal review: real raster decoder, checksum, quiet zone, spatial agreement, conflict and profile vetoes');
+ }

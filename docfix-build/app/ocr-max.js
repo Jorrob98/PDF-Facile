@@ -627,6 +627,58 @@ function fiscalChannelRGBA(data,w,h,channel){
  for(let i=0;i<n;i++){const value=Math.min(255,Math.floor(ink[i]*230/Math.max(70,b[i])));data[i*4]=data[i*4+1]=data[i*4+2]=value;}
  return true;
 }
+// Narrow Code 39 reader for the horizontal fiscal barcode on EHIC backs.
+// Review only: exact start/stop, 16 symbols, quiet zones, valid CF checksum,
+// at least three spatially separated rows and no competing valid reading.
+function fiscalBarcodeRGBA(d,w,h){
+ if(!d||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<400||h<200||w*h>4000000||d.length!==w*h*4)return null;
+ const alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',patterns=[0x034,0x121,0x061,0x160,0x031,0x130,0x070,0x025,0x124,0x064,0x109,0x049,0x148,0x019,0x118,0x058,0x00d,0x10c,0x04c,0x01c,0x103,0x043,0x142,0x013,0x112,0x052,0x007,0x106,0x046,0x016,0x181,0x0c1,0x1c0,0x091,0x190,0x0d0];
+ const table=new Map(patterns.map((v,i)=>[v,alphabet[i]]));table.set(0x094,'*');
+ const line=new Uint8Array(w),hist=new Uint32Array(256),hits=new Map();
+ function symbol(r,i){
+  const a=r.slice(i,i+9);if(a.length!==9)return null;
+  const order=Array.from({length:9},(_,j)=>j).sort((j,k)=>a[j]-a[k]);
+  if(a[order[6]]<a[order[5]]*1.25||a[order[8]]>a[order[6]]*2.7||a[order[5]]>a[order[0]]*3)return null;
+  return table.get(order.slice(6).reduce((n,j)=>n|(1<<(8-j)),0))||null;
+ }
+ for(let y=Math.ceil(h*.29);y<Math.floor(h*.55);y+=Math.max(1,Math.floor(h/300))){
+  hist.fill(0);let sum=0;
+  for(let x=0;x<w;x++){const i=(y*w+x)*4,v=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);if(d[i+3]!==255)return null;line[x]=v;hist[v]++;sum+=v;}
+  let n=0,s=0,best=-1,threshold=0;
+  for(let t=0;t<255;t++){n+=hist[t];s+=t*hist[t];if(!n||n===w)continue;const score=(s/n-(sum-s)/(w-n))**2*n*(w-n);if(score>best){best=score;threshold=t;}}
+  if(threshold<35||threshold>215)continue;
+  for(const delta of [0,-5,5]){
+   const lengths=[],dark=[];let state=line[0]<=threshold+delta,start=0;
+   for(let x=1;x<=w;x++){const v=x<w&&line[x]<=threshold+delta;if(x===w||v!==state){lengths.push(x-start);dark.push(state);start=x;state=v;}}
+   if(lengths.length>650)continue;
+   for(let i=1;i+179<lengths.length;i++){
+    if(!dark[i]||symbol(lengths,i)!=='*')continue;
+    const unit=lengths.slice(i,i+9).sort((a,b)=>a-b)[3];
+    if(unit<1||lengths[i-1]<unit*5||lengths[i+179]<unit*5)continue;
+    let value='';for(let j=1;j<=16;j++){const c=symbol(lengths,i+j*10);if(!c||c==='*'||lengths[i+j*10-1]>unit*4){value='';break;}value+=c;}
+    if(value.length!==16||symbol(lengths,i+170)!=='*'||lengths[i+169]>unit*4||!cfValid(value))continue;
+    if(!hits.has(value))hits.set(value,new Set());hits.get(value).add(y);
+   }
+  }
+ }
+ if(hits.size!==1)return null;const [value,rows]=hits.entries().next().value;
+ return rows.size>=3&&Math.max(...rows)-Math.min(...rows)>=h*.025?{value,rows:rows.size}:null;
+}
+function fiscalBarcodeReview(source,hint,results,fields,current){
+ if(hint?.type!=='cf'||hint.side!=='retro'||!current()||!source||
+    (fields||[]).some(f=>['cf-checksum','cf-consensus'].includes(f.source)))return null;
+ const observed=new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]));
+ if(observed.size>1)return null;
+ let c=null;
+ try{
+  const scale=Math.min(1,1800/Math.max(source.width,source.height));
+  c=makeCanvas(source,source.width*scale,source.height*scale);
+  if(!c||c===source)return null;
+  const g=c.getContext('2d',{willReadFrequently:true}),r=fiscalBarcodeRGBA(g.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+  if(!r||!current()||[...observed].some(v=>v!==r.value))return null;
+  return {name:'Codice fiscale',value:r.value,reviewOnly:true,method:'code39',rows:r.rows};
+ }catch{return null;}finally{if(c&&c!==source)c.width=c.height=1;}
+}
 async function reviewCodedIdentifier(source,target,current,read=null){
  if(!target||!current()||!source?.width||!source?.height)return null;
  const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
@@ -1302,6 +1354,9 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
    result.codedReview=await reviewCodedIdentifier(entry.processed,codedTarget,current);
    if(!current())return;
   }
+  if(!result.codedReview&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview){
+   result.codedReview=fiscalBarcodeReview(entry.processed,result.documentHint,local.results,result.structuredFields,current);
+  }
   if(reviewLocal){
    result.localReview=await readLocalReview(entry.processed,result.text,current);
    if(!current())return;
@@ -1624,7 +1679,7 @@ function openResult(entry){
    ${providers.map(x=>'<span class="ocr-chip">'+escapeHtml(x)+'</span>').join('')}
   </div>
   ${fieldChips(s,r.structuredFields)}
-  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
+  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(r.codedReview.method==='code39'?' · codice a barre Code 39, '+escapeHtml(String(r.codedReview.rows))+' righe concordanti':'')+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
   <textarea class="ocr-text" spellcheck="false"></textarea>
   ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}
