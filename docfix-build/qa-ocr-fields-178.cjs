@@ -168,3 +168,26 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
   console.log('PASS fiscal targeted review: 2 label geometries, 4 malformed labels, 4 target vetoes and 6 double-read cases; no structured promotion');
  }
  fiscalReread().catch(e=>{console.error(e);process.exitCode=1;});
+
+ // Two adjacent numbered EHIC columns: fabricated identifiers only.
+ // Both exact printed labels must be present and the candidate must be
+ // isolated below field 6, entirely to the left of field 7.
+ const colLabels=[
+  row(1,20,40,9,10,95,'6'),row(2,32,40,37,10,95,'NUMERO'),row(3,72,40,83,10,95,'IDENTIFICAZIONE'),row(4,158,40,60,10,95,'PERSONALE'),
+  row(5,270,40,9,10,95,'7'),row(6,282,40,37,10,95,'NUMERO'),row(7,322,40,83,10,95,'IDENTIFICAZIONE'),row(8,408,40,72,10,95,'ISTITUZIONE')
+ ];
+ const colValue=row(1,23,56,215,18,65,cf,2),institution=row(2,272,56,170,18,95,'ENTE00001',2);
+ const cols=[header,...colLabels,colValue,institution].join('\n'),cx=zoneApi.codedIdentifierZones(cols,500,200);
+ assert.equal(cx.length,1);assert.equal(cx[0].kind,'fiscal');assert.ok(cx[0].rect[2]<.54);
+ const separate=[header,...colLabels.slice(0,4),...colLabels.slice(4).map((s,i)=>{const a=s.split('\t');a[4]='3';a[5]=String(i+1);return a.join('\t');}),colValue,institution].join('\n');
+ assert.deepEqual(zoneApi.codedIdentifierZones(separate,500,200),cx);
+ for(const bad of [
+  cols.replace('ISTITUZIONE','ALTRO'),
+  cols.replace('\t95\tPERSONALE','\t79\tPERSONALE'),
+  cols.replace('\t23\t56\t215','\t23\t56\t252'),
+  cols.replace('\t23\t56\t215','\t23\t86\t215'),
+  cols.replace(colValue,row(1,280,56,195,18,65,cf,2)),
+  cols+'\n'+row(1,24,71,210,8,90,otherCf,4),
+  cols.replace('\t7\t322','\t7\t260')
+ ])assert.deepEqual(zoneApi.codedIdentifierZones(bad,500,200),[]);
+ console.log('PASS 9 EHIC numbered column geometry scenarios: isolated left value and strict neighbouring-field vetoes');

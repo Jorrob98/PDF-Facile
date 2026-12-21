@@ -515,6 +515,28 @@ function codedIdentifierZones(tsv,w,h){
    if(x0<0||y0<0||x1>w||y1>h||words.some(z=>z!==b&&z.page===b.page&&z.x<x1&&z.r>x0&&z.y<y1&&z.b>y0))return;
    out.push({kind:'fiscal',rect:[x0/w,y0/h,x1/w,y1/h]});
   };
+  // EHIC rear: fields 6 and 7 share a row. Recognize the complete,
+  // numbered pair of labels, and isolate only the left-hand value below 6.
+  // Never search the adjacent institution identifier or the next row.
+  const norm=z=>z.text.toUpperCase().replace(/[:.)]$/,'');
+  const label6=['6','NUMERO','IDENTIFICAZIONE','PERSONALE'],label7=['7','NUMERO','IDENTIFICAZIONE','ISTITUZIONE'];
+  const tokensMatch=(a,label)=>a.length===label.length&&a.every((z,i)=>z.conf>=80&&norm(z)===label[i]&&(i===0||z.x>=a[i-1].r-1));
+  const labelBounds=a=>({l:Math.min(...a.map(z=>z.x)),r:Math.max(...a.map(z=>z.r)),t:Math.min(...a.map(z=>z.y)),b:Math.max(...a.map(z=>z.b))});
+  const numbered=[];
+  for(const g of groups.values()){
+   if(g.length===8&&tokensMatch(g.slice(0,4),label6)&&tokensMatch(g.slice(4),label7))numbered.push([g.slice(0,4),g.slice(4)]);
+  }
+  const left=[...groups.values()].filter(g=>tokensMatch(g,label6)),right=[...groups.values()].filter(g=>tokensMatch(g,label7));
+  if(left.length===1&&right.length===1)numbered.push([left[0],right[0]]);
+  if(numbered.length===1){
+   const [a,z]=numbered[0],l=labelBounds(a),r=labelBounds(z),height=Math.max(l.b-l.t,r.b-r.t);
+   if(height>=6&&height<=h*.08&&l.r<r.l&&r.l-l.r<=w*.4&&Math.abs((l.t+l.b)-(r.t+r.b))<=height&&
+      a.concat(z).every(v=>Math.abs((v.y+v.b)-(l.t+l.b))<=height*1.5)){
+    const eligible=words.filter(v=>validToken(v)&&v.y>=l.b&&v.y-l.b<=height*2&&
+     Math.abs(v.x-l.l)<=height*2&&v.r<r.l-Math.max(2,height*.25)&&v.r-v.x<=r.l-l.l);
+    if(eligible.length===1)emit(eligible[0]);
+   }
+  }
   for(const g of groups.values())for(const label of labels){
    const n=label.length;
    if(g.length!==n&&g.length!==n+1)continue;
