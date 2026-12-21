@@ -1,4 +1,4 @@
-name: DocFix Windows actual OCR worker LSTM parity (no publication)
+name: DocFix Windows printed-rim and colour-photo review regressions (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,63 +21,21 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '23721efb03a4c62a9cc478e326ea49f0a3d9a6ce'
+          ref: 'ba0afdf2a89246e5df2be7172788a9a37a10539b'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and selective text worker regressions
+      - name: Verify pinned laboratory source and new photo review regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '23721efb03a4c62a9cc478e326ea49f0a3d9a6ce'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'dcae8fa1ad8b2d7994544feb79ef65987f0e0d0f'){throw 'DocFix tree changed'}
-          node qa-ocr-memory-173.cjs
-          if($LASTEXITCODE -ne 0){throw 'OCR worker lifecycle regression failed'}
-      - name: Prepare exact DocFix Electron and offline OCR dependencies
-        id: vendor
-        run: |
-          npm install --no-audit --no-fund
-          if($LASTEXITCODE -ne 0){throw 'Dependency install failed'}
-          npm run prepare-vendor
-          if($LASTEXITCODE -ne 0){throw 'Vendor preparation failed'}
-          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
-          $resolved=@(node -e "console.log(require('electron'))")
-          $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
-          if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
-          "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Compare actual text pipeline in isolated Windows Electron processes
-        run: |
-          $ErrorActionPreference='Stop'
-          Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
-          node ../group-qa/prepare.cjs
-          if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          $ocr='app/ocr-max.js'
-          $candidate=Get-Content $ocr -Raw
-          $needle="legacyCore:false,legacyLang:false,cachePath:'docfix-ita-config-v1-lstm'"
-          if($candidate.Split([string[]]@($needle),[StringSplitOptions]::None).Count -ne 2){throw 'LSTM factory anchor ambiguous'}
-          $baseline=$candidate.Replace($needle,"legacyCore:true,legacyLang:true,cachePath:'docfix-ita-config-v1'")
-          foreach($mode in @('legacy','lstm')){
-            $s=if($mode -eq 'legacy'){$baseline}else{$candidate}
-            [IO.File]::WriteAllText((Join-Path $PWD $ocr),$s)
-
-            $out=Join-Path $env:RUNNER_TEMP "$mode.stdout"
-            $err=Join-Path $env:RUNNER_TEMP "$mode.stderr"
-            $profile=Join-Path $env:RUNNER_TEMP "$mode-profile"
-            $argsList=@('"' + $PWD.Path + '"','--self-test',("--docfix-ocr-mode="+$mode),('"' + '--user-data-dir='+$profile+'"'))
-            $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            if(!$p.WaitForExit(360000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
-            $p.Refresh()
-            $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
-            Write-Host "OCR_MODE $mode"
-            Write-Host $raw
-            if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw "OCR trial failed: $mode"}
-            if($raw -match 'failed to load ./ita.special-words'){throw 'Italian dictionary warning regressed'}
-            $resultLine=($raw -split '\r?\n' | Where-Object {$_ -match 'WINDOWS_AB_RESULT \{' } | Select-Object -First 1)
-            if(!$resultLine){throw 'Missing JSON result'}
-            $resultLine.Substring($resultLine.IndexOf('WINDOWS_AB_RESULT ')+18) | Set-Content -Path (Join-Path $env:RUNNER_TEMP "$mode.json")
-
-          }
-          node -e "const fs=require('fs'),p=require('path'),read=n=>JSON.parse(fs.readFileSync(p.join(process.env.RUNNER_TEMP,n+'.json'),'utf8').replace(/^\uFEFF/,'')),a=read('legacy'),b=read('lstm');if(a.mode!=='legacy'||b.mode!=='lstm'||JSON.stringify(a.report)!==JSON.stringify(b.report))throw Error('Actual OCR pipeline parity mismatch');console.log('PRODUCTION_LSTM_PARITY_PASS '+JSON.stringify({fixtures:a.report.length,legacyInitMs:a.initMs,lstmInitMs:b.initMs,legacyReadsMs:a.readsMs,lstmReadsMs:b.readsMs}))"
-          if($LASTEXITCODE -ne 0){throw 'Actual OCR pipeline parity failed'}
+          if((git rev-parse HEAD) -ne 'ba0afdf2a89246e5df2be7172788a9a37a10539b'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'c1556bc46f58c37a0109aa9d7edb7b01db27e826'){throw 'DocFix tree changed'}
+          node qa-quad-audit.cjs
+          if($LASTEXITCODE -ne 0){throw 'Printed rim regression failed'}
+          node qa-scanner-stripe-181.cjs
+          if($LASTEXITCODE -ne 0){throw 'Colour photo review regression failed'}
+          node qa-supervisor-173.cjs
+          if($LASTEXITCODE -ne 0){throw 'Supervisor regression failed'}
