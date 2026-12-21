@@ -248,3 +248,29 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
  }
  channelLifecycle().catch(e=>{console.error(e);process.exitCode=1;});
  }
+
+ {
+ // Exact variants of the printed Italian labels; no actual identity data.
+ const mk=(l,r,{separate=false,conf=95}={})=>{
+  const label=(words,start,ln,offset,step)=>words.map((word,i)=>row(i+1+offset,start+step*i,40,step-3,10,conf,word,ln));
+  const left=label(l,20,1,0,44),right=label(r,270,separate?3:1,separate?0:l.length,36);
+  return [header,...left,...right,colValue,institution].join('\n');
+ };
+ const left=['6','NUMERO','IDENTIFICAZIONE','PERSONALE'],right=['7','NUMERO','IDENTIFICAZIONE'];
+ let count=0;
+ for(const l of [left,['6','NUMERO','DI','IDENTIFICAZIONE','PERSONALE']])
+ for(const prefix of [right,['7','NUMERO','DI','IDENTIFICAZIONE']])
+ for(const tail of [['ISTITUZIONE'],["DELL'ISTITUZIONE"],["DELL’ISTITUZIONE"],["DELL'",'ISTITUZIONE']])
+ for(const separate of [false,true]){
+  const zones=zoneApi.codedIdentifierZones(mk(l,[...prefix,...tail],{separate}),500,200);
+  assert.equal(zones.length,1);assert.equal(zones[0].layout,'ehic-6');assert.equal(zones[0].token,cf);count++;
+ }
+ for(const bad of [
+  mk(left,[...right,'DELLISTITUZIONE']),
+  mk(left,[...right,"DELL'ISTITUZIO"]),
+  mk(left,[...right,"DELL'ISTITUZIONE"],{conf:79}),
+  mk(left,['8','NUMERO','IDENTIFICAZIONE',"DELL'ISTITUZIONE"]),
+  mk(left,[...right,"DELL'ISTITUZIONE",'EXTRA'])
+ ])assert.deepEqual(zoneApi.codedIdentifierZones(bad,500,200),[]);
+ console.log('PASS '+count+' exact EHIC label variants and 5 malformed/low-confidence vetoes');
+ }

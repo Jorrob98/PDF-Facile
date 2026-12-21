@@ -518,15 +518,21 @@ function codedIdentifierZones(tsv,w,h){
   // EHIC rear: fields 6 and 7 share a row. Recognize the complete,
   // numbered pair of labels, and isolate only the left-hand value below 6.
   // Never search the adjacent institution identifier or the next row.
-  const norm=z=>z.text.toUpperCase().replace(/[:.)]$/,'');
-  const label6=['6','NUMERO','IDENTIFICAZIONE','PERSONALE'],label7=['7','NUMERO','IDENTIFICAZIONE','ISTITUZIONE'];
+  // Accept exact Italian printed variants, including the elided article.
+  // Normalise typographic apostrophes, not uncertain letters or numbers.
+  const norm=z=>z.text.toUpperCase().replace(/[\u2018\u2019]/g,"'").replace(/[:.)]$/,'');
+  const label6=[['6','NUMERO','IDENTIFICAZIONE','PERSONALE'],['6','NUMERO','DI','IDENTIFICAZIONE','PERSONALE']];
+  const label7=[];
+  for(const middle of [['NUMERO','IDENTIFICAZIONE'],['NUMERO','DI','IDENTIFICAZIONE']])
+   for(const end of [['ISTITUZIONE'],["DELL'ISTITUZIONE"],["DELL'",'ISTITUZIONE']])label7.push(['7',...middle,...end]);
   const tokensMatch=(a,label)=>a.length===label.length&&a.every((z,i)=>z.conf>=80&&norm(z)===label[i]&&(i===0||z.x>=a[i-1].r-1));
+  const matches=(a,labels)=>labels.some(label=>tokensMatch(a,label));
   const labelBounds=a=>({l:Math.min(...a.map(z=>z.x)),r:Math.max(...a.map(z=>z.r)),t:Math.min(...a.map(z=>z.y)),b:Math.max(...a.map(z=>z.b))});
   const numbered=[];
-  for(const g of groups.values()){
-   if(g.length===8&&tokensMatch(g.slice(0,4),label6)&&tokensMatch(g.slice(4),label7))numbered.push([g.slice(0,4),g.slice(4)]);
+  for(const g of groups.values())for(const n of [4,5]){
+   if(matches(g.slice(0,n),label6)&&matches(g.slice(n),label7))numbered.push([g.slice(0,n),g.slice(n)]);
   }
-  const left=[...groups.values()].filter(g=>tokensMatch(g,label6)),right=[...groups.values()].filter(g=>tokensMatch(g,label7));
+  const left=[...groups.values()].filter(g=>matches(g,label6)),right=[...groups.values()].filter(g=>matches(g,label7));
   if(left.length===1&&right.length===1)numbered.push([left[0],right[0]]);
   if(numbered.length===1){
    const [a,z]=numbered[0],l=labelBounds(a),r=labelBounds(z),height=Math.max(l.b-l.t,r.b-r.t);
