@@ -56,7 +56,7 @@ module.exports=async function groupWindowsQA(){
   }
   const n=blobs.length,t=performance.now();await exportPdf();check(blobs.length===n+1,'Official PDF missing: '+$('status').textContent);
   finalPdf={...await inspect(blobs[n]),ms:Math.round(performance.now()-t)};check(finalPdf.pages===4,'Official PDF did not contain four pages');
-  check(finalPdf.dims.every(([w,h])=>Math.abs(w/h-595/842)<.015),'Wrong A4 proportions');
+  check(finalPdf.dims.every(([w,h],i)=>{const c=entries[i].processed;return c.width>c.height?w===842&&h===595:w===595&&h===842;}),'Wrong A4 dimensions/orientation: '+JSON.stringify(finalPdf.dims));
   await verifyRasterVisual(blobs[n],entries,'a4');
   const reordered=entries.slice();[reordered[0],reordered[3]]=[reordered[3],reordered[0]];
   try{await verifyRasterVisual(blobs[n],reordered,'a4');}catch(e){wrongOrderRejected=true;}
