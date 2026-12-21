@@ -1,4 +1,4 @@
-name: DocFix Windows individual four-edge proof and actual PDF pipeline (no publication)
+name: DocFix Windows dual-scale recovery of protected two-up previews (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,18 +21,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '77334980bdda86eec3a89cc82ccc3e2103e71002'
+          ref: 'bdbc6a817b77cf9428ac5f0d3c401135fba56a09'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed individual verification regressions
+      - name: Verify pinned laboratory source and changed dual-scale recovery regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '77334980bdda86eec3a89cc82ccc3e2103e71002'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne '19463d2162e212ed209a666209735cbe03f62ccd'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne 'bdbc6a817b77cf9428ac5f0d3c401135fba56a09'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '224d10ed1cc648c08b028807a01866d57e2f23e5'){throw 'DocFix tree changed'}
           node qa-pair-proof.cjs
           if($LASTEXITCODE -ne 0){throw 'Individual card verification regression failed'}
           node qa-pair-uncertain-preview.cjs
@@ -49,7 +49,7 @@ jobs:
           $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
           if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
           "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run actual synthetic two-photo import and PDF export
+      - name: Run actual dual-scale source audit and recovered preview rewarp
         run: |
           $ErrorActionPreference='Stop'
           Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
