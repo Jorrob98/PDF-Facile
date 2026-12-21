@@ -64,6 +64,22 @@ function inspectRGBA(rgba,w,h,quad,opts={}){
   const score=strength*.75+p25*.25+coverage*22-Math.abs(offset)*.45-Math.abs(tilt)*95;
   return {score,strength,coverage,persistent,p25,offset,tilt};
  }
+ // A printed card on paper can have a narrow dark rim with similar
+ // colours on both sides. This optional rescue is for suggestions only.
+ // Never infer a missing fourth side or promote a printed outline to proof.
+ function rimScore(a,b,offset,tilt){
+  const L=length(a,b),nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L,values=[];
+  const lum=(x,y)=>{const p=rgb(x,y);return p?.length===3?.299*p[0]+.587*p[1]+.114*p[2]:NaN;};
+  const median=v=>v.sort((a,b)=>a-b)[1];
+  for(let i=0;i<23;i++){
+   const t=.13+.74*i/22,shift=offset+tilt*L*(t-.5),x=a.x+(b.x-a.x)*t+nx*shift,y=a.y+(b.y-a.y)*t+ny*shift;
+   const at=k=>lum(x+nx*k,y+ny*k);
+   const inner=median([-gap-2,-gap,-gap+1].map(at)),outer=median([gap-1,gap,gap+2].map(at)),mid=Math.min(...[-1,0,1].map(at));
+   values.push(Number.isFinite(inner)&&Number.isFinite(outer)&&Number.isFinite(mid)?Math.min(inner-mid,outer-mid):0);
+  }
+  values.sort((a,b)=>a-b);const strength=values[11],p25=values[5],coverage=values.filter(x=>x>=14).length/23;
+  return {score:coverage*40+strength*.7+p25*.3-Math.abs(offset)*.35-Math.abs(tilt)*95,strength,coverage,persistent:strength,p25,offset,tilt,printedRim:true};
+ }
  const sides=[];
  for(let i=0;i<4;i++){
   const a=source.p[i],b=source.p[(i+1)%4],base=lineScore(a,b,0,0);
@@ -77,9 +93,17 @@ function inspectRGBA(rgba,w,h,quad,opts={}){
    }
   }
   // Do not move a decent existing edge based on tiny texture differences.
-  const chosen=base.coverage>=.70&&base.persistent>=22&&
+  let chosen=base.coverage>=.70&&base.persistent>=22&&
    best.score<base.score+5?base:best;
-  if(chosen.coverage<.61||chosen.strength<21||chosen.persistent<21||chosen.p25<13)
+  const valid=s=>s.coverage>=.61&&s.strength>=21&&s.persistent>=21&&s.p25>=13;
+  if(!valid(chosen)&&opts.reviewPrintedRim===true&&opts.format==='card'){
+   let rim=null;
+   for(let off=-range;off<=range;off+=1)for(const tilt of [-.027,-.0135,0,.0135,.027]){
+    const v=rimScore(a,b,off,tilt);if(!rim||v.score>rim.score)rim=v;
+   }
+   if(rim?.coverage>=.83&&rim.strength>=21&&rim.p25>=14)chosen=rim;
+  }
+  if(!valid(chosen))
    return {verified:false,reason:'edge continuity',side:i,coverage:chosen.coverage,strength:chosen.strength};
   const L=length(a,b),nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L;
   const start=chosen.offset-chosen.tilt*L*.5,end=chosen.offset+chosen.tilt*L*.5;
@@ -101,8 +125,9 @@ function inspectRGBA(rgba,w,h,quad,opts={}){
  const support=Math.min(...sides.map(x=>x.coverage));
  const score= support*35+sides.reduce((n,x)=>n+x.strength,0)/4*.6+
     result.coverage*12-Math.abs(result.shape-1.585)*15;
- return {verified:true,quad:nq,score,confidence:clamp(.77+support*.16,0,.95),
-  reason:'four physical continuous edges',support:{sidesOk:4,
+ const printedRim=sides.some(x=>x.printedRim===true);
+ return {verified:!printedRim,reviewOnly:printedRim,printedRim,quad:nq,score,confidence:clamp(.77+support*.16,0,.95),
+  reason:printedRim?'four outline sides, printed rim suggestion only':'four physical continuous edges',support:{sidesOk:4,
    strength:sides.reduce((n,x)=>n+x.strength,0)/4,
    coverage:sides.map(x=>+x.coverage.toFixed(3)),
    offsets:sides.map(x=>+x.offset.toFixed(2)),

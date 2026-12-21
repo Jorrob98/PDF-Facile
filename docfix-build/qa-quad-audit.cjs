@@ -63,3 +63,26 @@ assert.ok(onepass.includes('if(auditEnabled&&!audited?.verified)return;'),'candi
 assert.ok(onepass.includes('audited?.verified?audited.quad:obj.quad'),'warp uses refined corners');
 assert.ok(html.includes('expandQuadSafe(sourceQuad,.075)'),'uncertain multi-card crop keeps protective padding');
 console.log('DocFix quad-audit PASS: physical 4 sides, printed regions, shadow, out-of-frame, stable repeat, rollback');
+
+ // Thin printed rim on a near-uniform sheet: detect the outline only on
+ // an explicit review path, never as physical proof. Missing bottom vetoes.
+ const rimQ=[{x:60,y:52},{x:570,y:52},{x:570,y:374},{x:60,y:374}];
+ const rimNorm=rimQ.map(p=>({x:p.x/w,y:p.y/h}));
+ function rimImage(missing=false){
+  const a=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const onVertical=y>=52&&y<=374&&(Math.abs(x-60)<=1||Math.abs(x-570)<=1);
+   const onHorizontal=x>=60&&x<=570&&(Math.abs(y-52)<=1||!missing&&Math.abs(y-374)<=1);
+   const k=(y*w+x)*4,v=onVertical||onHorizontal?80:225;
+   a[k]=a[k+1]=a[k+2]=v;a[k+3]=255;
+  }
+  return a;
+ }
+ const thin=rimImage();
+ assert.equal(api.inspectRGBA(thin,w,h,rimNorm,{format:'card'}).verified,false);
+ const printed=api.inspectRGBA(thin,w,h,rimNorm,{format:'card',reviewPrintedRim:true});
+ assert.equal(printed.verified,false);assert.equal(printed.reviewOnly,true);assert.equal(printed.printedRim,true);assert.equal(printed.support.sidesOk,4);
+ const missing=api.inspectRGBA(rimImage(true),w,h,rimNorm,{format:'card',reviewPrintedRim:true});
+ assert.equal(missing.verified,false);assert.ok(!missing.reviewOnly);
+ assert.equal(api.inspectRGBA(empty,w,h,rimNorm,{format:'card',reviewPrintedRim:true}).verified,false);
+ console.log('PASS printed-rim opt-in review only, missing side and blank sheet veto');

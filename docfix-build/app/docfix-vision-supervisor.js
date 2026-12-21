@@ -39,7 +39,7 @@
   return ratio>=.78&&ratio<=1.26&&polygon(a,b).iou>=.76;
  }
  function strong(a){
-  return a?.verified===true&&safe(a.quad)&&a.support?.sidesOk===4&&
+  return (a?.verified===true||a?.reviewOnly===true&&a?.printedRim===true)&&safe(a.quad)&&a.support?.sidesOk===4&&
    Array.isArray(a.support.coverage)&&a.support.coverage.length===4&&
    Array.from(a.support.coverage).every(n=>Number.isFinite(n)&&n>=.74&&n<=1)&&Number.isFinite(a.support.strength)&&a.support.strength>=28;
  }
@@ -76,8 +76,8 @@
    const rgba=g.getImageData(0,0,c.width,c.height).data;
    const audit=q=>{
     const local=q.map(p=>({x:(p.x*w-x0)/sw,y:(p.y*h-y0)/sh}));
-    const found=window.DocFixQuadAudit?.inspectRGBA?.(rgba,c.width,c.height,local,{format:'card'});
-    return found?.verified?{...found,quad:found.quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))}:null;
+    const found=window.DocFixQuadAudit?.inspectRGBA?.(rgba,c.width,c.height,local,{format:'card',reviewPrintedRim:true});
+    return (found?.verified===true||found?.reviewOnly===true&&found?.printedRim===true)?{...found,quad:found.quad.map(p=>({x:(p.x*sw+x0)/w,y:(p.y*sh+y0)/h}))}:null;
    };
    return choose(rough,neural,audit(rough),audit(neural),w,h);
   }finally{c.width=c.height=1;}
