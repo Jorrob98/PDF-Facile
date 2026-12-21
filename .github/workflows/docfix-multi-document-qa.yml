@@ -1,4 +1,4 @@
-name: DocFix Windows targeted fiscal label and reread (no publication)
+name: DocFix Windows conservative previews and two-up import order (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,17 +21,21 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'ed5c3878a1cface368158b55cae87778ac5405e3'
+          ref: '4a7887f201f17fbbfc66ba40228521e66b915471'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and changed fiscal label and reread regressions
+      - name: Verify pinned laboratory source and changed MRZ, preview and import ordering regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'ed5c3878a1cface368158b55cae87778ac5405e3'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'c7d841045e3d15766189ed253e4498f9cb7e1871'){throw 'DocFix tree changed'}
-          node qa-ocr-fields-178.cjs
-          if($LASTEXITCODE -ne 0){throw 'Fiscal reread regression failed'}
+          if((git rev-parse HEAD) -ne '4a7887f201f17fbbfc66ba40228521e66b915471'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne '10f5e46f4d32afaeece656532f15097d03413100'){throw 'DocFix tree changed'}
+          node qa-mrz-consensus-197.cjs
+          if($LASTEXITCODE -ne 0){throw 'MRZ raw-line regression failed'}
+          node qa-pair-uncertain-preview.cjs
+          if($LASTEXITCODE -ne 0){throw 'Protected preview regression failed'}
+          node qa-complex-pairing-183.cjs
+          if($LASTEXITCODE -ne 0){throw 'Two-up import order regression failed'}
