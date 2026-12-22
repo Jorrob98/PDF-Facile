@@ -1,46 +1,26 @@
 'use strict';
 module.exports=async function groupWindowsQA(){
  const check=(v,m)=>{if(!v)throw Error(m)};
- const api=window.__DocFixEhicQA;check(api?.fiscalBarcodeReview,'Missing barcode hook');
- const cfBase='TSTXXX90A01Z999',odd=[1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
- const encode=s=>s+String.fromCharCode(65+[...s].reduce((n,c,i)=>n+(i%2?(c>='0'&&c<='9'?+c:c.charCodeAt(0)-65):odd[c>='0'&&c<='9'?+c:c.charCodeAt(0)-65]),0)%26);
- const expected=encode(cfBase),other=encode('TSTXXX90A02Z999');
- const c=document.createElement('canvas');c.width=1400;c.height=880;
- const g=c.getContext('2d',{alpha:false,willReadFrequently:true});
- const symbols='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ*',patterns=[52,289,97,352,49,304,112,37,292,100,265,73,328,25,280,88,13,268,76,28,259,67,322,19,274,82,7,262,70,22,385,193,448,145,400,208,148];
- const render=()=>{
-  const bg=g.createLinearGradient(0,0,1400,880);bg.addColorStop(0,'#a5bacd');bg.addColorStop(1,'#e1e9f1');g.fillStyle=bg;g.fillRect(0,0,1400,880);
-  g.fillStyle='#192e42';g.font='34px Arial';g.fillText('FACSIMILE - TESSERA EUROPEA DI ASSICURAZIONE MALATTIA',32,70);
-  g.fillStyle='#ebebeb';g.fillRect(170,300,920,130);
-  let x=220;g.fillStyle='#414141';
-  for(const s of '*'+expected+'*'){const bits=patterns[symbols.indexOf(s)];for(let i=0;i<9;i++){const n=bits&(1<<(8-i))?9:3;if(i%2===0)g.fillRect(x,316,n,95);x+=n;}x+=3;}
- };
- render();
- const hash=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',g.getImageData(0,0,c.width,c.height).data))).join(',');
- const before=await hash(),t=performance.now(),hint={type:'cf',side:'retro'};
+ const c=document.createElement('canvas');c.width=1152;c.height=2048;const g=c.getContext('2d',{alpha:false});
+ g.fillStyle='#ded9cc';g.fillRect(0,0,c.width,c.height);g.fillStyle='#a5c4d6';g.fillRect(150,240,850,560);
+ g.fillStyle='#344254';g.font='44px Arial';g.fillText('FACSIMILE - DOCUMENTO DI PROVA',180,320);
+ g.fillStyle='#ecdfb0';g.fillRect(150,1000,850,560);
+ const q=[{x:150/1152,y:240/2048},{x:1000/1152,y:240/2048},{x:1000/1152,y:760/2048},{x:150/1152,y:760/2048}];
+ const preview=window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0,filter:'original',strength:0},4200);
+ const e={kind:'raster',original:c,processed:preview,sourceIndex:1,sourceQuad:q,twoUp:true,splitCount:2,splitSlot:0,rotation:0,manualPending:true,cropVerified:false,geometryReview:true,visualProvisional:true,review:true,title:'Facsimile'};
+ const hash=async z=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',z.getContext('2d',{willReadFrequently:true}).getImageData(0,0,z.width,z.height).data))).join(',');
+ const before=await hash(c),previewBefore=await hash(preview),saved=JSON.stringify(q);entries=[e];
  try{
-  const barcode=api.readFiscalBarcodeEvidence(c,hint,[],()=>true);
-  check(barcode?.decoded?.value===expected&&barcode.values.length===1,'Actual independent barcode read failed');
-  const elapsedMs=Math.round(performance.now()-t);
-  const target={kind:'fiscal',name:'Codice fiscale',rect:[.16,.60,.65,.66],observed:[]};
-  const empty=()=>({structuredFields:[],pairingEvidence:expected,photoPairEvidence:{type:'cf',id:expected},errors:[]});
-  // Simulated OCR outcomes, real production reread lifecycle and barcode.
-  let calls=0,evidence=new Set(),r=empty();
-  r.codedReview=await api.reviewCodedIdentifier(c,target,()=>true,async()=>({text:expected,confidence:85}),evidence);
-  check(evidence.size===1&&r.codedReview?.value===expected,'Targeted evidence not retained');
-  api.reconcileFiscalReadings(r,[],evidence,barcode);
-  check(r.codedReview?.method==='ocr+code39'&&r.codedReview.reviewOnly&&r.structuredFields.length===0,'Agreement improperly promoted');
-  evidence=new Set();r=empty();
-  r.codedReview=await api.reviewCodedIdentifier(c,target,()=>true,async()=>({text:++calls===1?expected:other,confidence:40}),evidence);
-  check(!r.codedReview&&evidence.size===2,'Rejected targeted conflict lost');
-  api.reconcileFiscalReadings(r,[],evidence,barcode);
-  check(r.fiscalCrossCheck==='conflict'&&!r.codedReview&&!r.pairingEvidence&&!r.photoPairEvidence,'Conflict escaped reconciliation');
-  r=empty();r.structuredFields=[{name:'Codice fiscale (controllo formale)',source:'cf-checksum',value:other},{name:'Nome',value:'FACSIMILE'}];
-  api.reconcileFiscalReadings(r,[{text:other}],new Set(),barcode);
-  check(r.fiscalCrossCheck==='conflict'&&r.structuredFields.length===1&&r.structuredFields[0].name==='Nome','Conflicting structured field retained');
-  r=empty();r.pairingEvidence=null;r.photoPairEvidence=null;api.reconcileFiscalReadings(r,[],new Set(),barcode);
-  check(r.codedReview?.method==='code39'&&r.codedReview.reviewOnly&&r.structuredFields.length===0&&!r.pairingEvidence,'Barcode alone promoted');
-  check(await hash()===before,'Source pixels changed');
-  return {scope:'actual Electron barcode and production targeted OCR lifecycle with simulated text outcomes',barcodeRows:barcode.decoded.rows,elapsedMs,agreementReviewOnly:true,discardedTargetedConflictRetained:true,structuredConflictVeto:true,barcodeOnlyNotPromoted:true,originalPixelsUnchanged:true};
- }finally{c.width=c.height=1;}
+  openCorrection(0);check(!$('editor').hidden&&editIndex===0,'Editor did not open');
+  const start=editQuad.map(p=>({...p}));$('edit-side').value='2';
+  for(let i=0;i<5;i++)$('edit-side-out10').click();
+  check(Math.abs((editQuad[2].y-start[2].y)*2048-50)<1e-6&&Math.abs((editQuad[3].y-start[3].y)*2048-50)<1e-6,'Bottom endpoints did not move together by 50 source pixels');
+  check(editQuad[0].y===start[0].y&&editQuad[1].y===start[1].y,'Opposite side moved');
+  $('edit-side-in').click();check(Math.abs((editQuad[2].y-start[2].y)*2048-49)<1e-6,'One pixel inward failed');
+  check(e.manualPending&&!e.cropVerified&&JSON.stringify(e.sourceQuad)===saved&&e.processed===preview,'Draft operation changed committed crop');
+  $('edit-cancel').click();check($('editor').hidden&&editIndex===-1,'Cancel did not close');
+  check(e.manualPending&&!e.cropVerified&&JSON.stringify(e.sourceQuad)===saved&&await hash(preview)===previewBefore,'Cancel changed committed preview');
+  check(await hash(c)===before,'Original changed');
+  return {scope:'actual Electron editor with synthetic weak-border card; manual draft only',outwardPx:50,inwardPx:1,unchangedOppositeSide:true,manualGatePreserved:true,cancelPreservedPreview:true,originalPixelsUnchanged:true};
+ }finally{if(!$('editor').hidden)closeCorrection();entries=[];preview.width=preview.height=1;c.width=c.height=1;}
 };
