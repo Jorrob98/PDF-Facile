@@ -20,7 +20,7 @@ function mrz(number='XX1234567',birth='900101',expiry='301231'){
  const b=pre+check(a.slice(5)+pre.slice(0,7)+pre.slice(8,15)+pre.slice(18,29));
  return [a,b,'TEST<<ESEMPIO'.padEnd(30,'<')].join('\n');
 }
-const m=mrz();assert.deepEqual(f.validatedTD1(m),{number:'XX1234567',birth:'900101',expiry:'301231',issuer:'ITA',documentCode:'I<'});
+const m=mrz();assert.deepEqual(f.validatedTD1(m),{number:'XX1234567',birth:'900101',expiry:'301231',issuer:'ITA',documentCode:'I<',lineKey:m});
 for(const p of [5,14,31,37,39,45,60]){const v=m.split('');v[p]=v[p]==='0'?'1':'0';assert.equal(f.validatedTD1(v.join('')),null);}
 assert.equal(f.validatedTD1(mrz('XX1234567','901331')),null);
 assert.equal(f.validatedTD1(m+'\n'+mrz('YY7654321')),null);

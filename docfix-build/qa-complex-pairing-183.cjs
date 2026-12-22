@@ -68,3 +68,8 @@ console.log('PASS complete-photo pairing, all 744 permutations, partial and dupl
   assert.equal(plan(imports.map((e,i)=>i===0?{...e,...change}:e)),null);
  }
  console.log('PASS 24 normal two-up import permutations and 10 provenance/manual vetoes');
+
+ assert.equal(evidence([p(mrz),p(mrz.replace('ESEMPIO<<PROVA','ESEMPIO<<FROVA'),'contrast')]),null);
+ assert.equal(evidence([p(mrz),p(mrz.replace('M301231','F301231'),'contrast',40)]),null);
+ assert.equal(evidence([p(mrz),p(mrz,' natural ')]),null);
+ console.log('PASS 3 exact MRZ and independent-name vetoes in cross-photo evidence');

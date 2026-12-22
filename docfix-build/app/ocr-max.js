@@ -1621,11 +1621,12 @@ async function drain(){
  // visual position or a guessed identity. A C<ITA rear record is usable
  // only when paired to the matching CIE front in the complete set.
  function photoPairEvidence(results){
-  const observed=new Map(),votes=new Map();
+  const observed=new Map(),votes=new Map(),mrzRecords=new Set();
   for(const p of results||[]){
    if(typeof p?.text!=='string')continue;
    const h=classifyDocument(p.text,1),records=validatedTD1(p.text,true),found=[];
-   if(records.length>1)return null;
+   for(const record of records)mrzRecords.add(record.lineKey);
+   if(records.length>1||mrzRecords.size>1)return null;
    const cfs=[...new Set([...fiscalCandidates(p.text),...wrappedFiscalCandidates(p.text)])];
    if(cfs.length>1)return null;
    if(h.type==='cf'&&['fronte','retro'].includes(h.side)&&cfs.length===1)
@@ -1641,7 +1642,7 @@ async function drain(){
    if(found.length!==1)continue;
    const f=found[0],key=JSON.stringify(f);observed.set(key,f);
    if(typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(p.confidence)||p.confidence<85||p.confidence>100)continue;
-   if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name);
+   if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name.trim());
   }
   if(observed.size!==1)return null;
   const [key,value]=observed.entries().next().value;
