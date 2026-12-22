@@ -149,6 +149,12 @@ body{min-height:100vh;background:radial-gradient(circle at 18% -10%,#dcf6f0 0,tr
    <button id="edit-nudge-down" type="button" aria-label="Sposta il punto in basso di un pixel">↓</button>
    <button id="edit-nudge-right" type="button" aria-label="Sposta il punto a destra di un pixel">→</button>
   </div>
+  <div class="precision-side-tools" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+   <label for="edit-side">Sposta un lato</label><select id="edit-side"><option value="0">Superiore</option><option value="1">Destro</option><option value="2">Inferiore</option><option value="3">Sinistro</option></select>
+   <button id="edit-side-in" type="button">− 1 px</button><button id="edit-side-out" type="button">+ 1 px</button>
+   <button id="edit-side-in10" type="button">− 10 px</button><button id="edit-side-out10" type="button">+ 10 px</button>
+   <small id="edit-side-status" aria-live="polite">− verso l’interno · + verso l’esterno. Entrambi gli angoli si spostano insieme.</small>
+  </div>
   <button id="edit-edge-snap" type="button">✦ Aggancia ai bordi esterni</button>
   <small id="edit-edge-result">Aggancio facoltativo: funziona soltanto quando almeno tre lati sono ben distinguibili. Ricontrolla sempre i quattro angoli.</small>
   <small>Ogni spostamento agisce sui pixel della foto originale, non sull'anteprima.</small><small id="edit-suggestion" aria-live="polite"></small><button id="edit-reset-learning" type="button">Azzera margini appresi</button>
@@ -3601,6 +3607,21 @@ function precisionMove(dx,dy,amount=1){
  handles.forEach((el,i)=>{el.style.left=(editQuad[i].x*100)+'%';el.style.top=(editQuad[i].y*100)+'%';});
  drawFrame();return true;
 }
+function precisionMoveSide(pixels){
+ if(editIndex<0||!editQuad||!editSource||$('editor').hidden)return false;
+ const side=Number($('edit-side').value);
+ const next=window.DocFixPrecisionEditor?.nudgeSide?.(editQuad,side,pixels,
+  editSource.width,editSource.height,q=>window.DocFixScanner.validQuad(q));
+ if(!next){$('edit-side-status').textContent='Spostamento non valido: contorno precedente conservato.';return false;}
+ editQuad=next;editCorner=side;
+ $('corners').querySelectorAll('.corner').forEach((el,i)=>{
+  el.style.left=(editQuad[i].x*100)+'%';el.style.top=(editQuad[i].y*100)+'%';
+ });
+ $('edit-side-status').textContent='Lato spostato di '+Math.abs(pixels)+' px '+(pixels>0?'verso l’esterno':'verso l’interno')+'. Controlla e applica il ritaglio.';
+ drawFrame();return true;
+}
+for(const [id,pixels] of [['edit-side-in',-1],['edit-side-out',1],['edit-side-in10',-10],['edit-side-out10',10]])
+ $(id).onclick=()=>precisionMoveSide(pixels);
 $('edit-edge-snap').onclick=()=>{
  if(editIndex<0||!editSource||!editQuad)return;
  const matched=window.DocFixPrecisionEditor?.snap?.(editSource,editQuad)||null;
@@ -3629,6 +3650,7 @@ document.addEventListener('keydown',ev=>{
  else if(['1','2','3','4'].includes(ev.key)){editCorner=Number(ev.key)-1;drawPreciseZoom();}
 });
 function updateEditor(){
+ $('edit-side').value='2';$('edit-side-status').textContent='− verso l’interno · + verso l’esterno. Entrambi gli angoli si spostano insieme.';
  $('edit-edge-result').textContent='Aggancio facoltativo: funziona soltanto con bordi ben distinguibili. Verifica sempre i quattro angoli.';
  const img=$('editor-image');
  // A 650px card thumbnail made corner placement impossible on full-size

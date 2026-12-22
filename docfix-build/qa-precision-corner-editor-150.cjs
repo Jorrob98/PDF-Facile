@@ -72,5 +72,46 @@ assert.ok(html.includes("window.DocFixPrecisionEditor?.nudge?.("));
 assert.ok(html.includes("ev.shiftKey?10:1"),'Shift arrow moves 10 source pixels');
 assert.ok(html.includes("min-height:0;"),'no image/corner-overlay letterboxing');
 assert.ok(html.includes("entries.some(e=>e.manualPending===true)"),'unconfirmed crops cannot export');
-assert.ok(html.includes("e.processed=window.DocFixScanner.process(editSource,{crop:true,quad:editQuad,rotation:0"),'final crop from original');
+// The actual final commit is delegated to the manual edit module.
+assert.ok(html.includes("window.DocFixManualEdit?.commit(e,editSource,editRotation,editQuad,mode,"));
+assert.ok(html.includes("crop:(c,q)=>window.DocFixScanner.process(c,{crop:true,quad:q,rotation:0"));
+const manual=fs.readFileSync(path.join(__dirname,'app/docfix-manual-edit.js'),'utf8');
+assert.ok(manual.includes('function commit('));
 console.log('PASS: precise editor 1/10 original-pixel moves at 820/1600/2040, centered pixel zoom, source-first perspective, keyboard, no unsafe export');
+
+ {
+ const quad=[{x:.15,y:.20},{x:.85,y:.23},{x:.83,y:.52},{x:.14,y:.50}];
+ const before=JSON.stringify(quad);
+ let count=0;
+ // Includes the dimensions of the two supplied photos, but entirely
+ // fabricated geometry. No personal pixels or coordinates.
+ for(const [w,h] of [[1152,2048],[1740,2048],[2048,1152],[820,615]])
+ for(let side=0;side<4;side++)for(const px of [-10,-1,1,10]){
+  const moved=ui.nudgeSide(quad,side,px,w,h,()=>true);assert.ok(moved);
+  const a=quad[side],b=quad[(side+1)%4],dx=(b.x-a.x)*w,dy=(b.y-a.y)*h;
+  const normal=[dy/Math.hypot(dx,dy),-dx/Math.hypot(dx,dy)];
+  for(let i=0;i<4;i++){
+   const shift=[(moved[i].x-quad[i].x)*w,(moved[i].y-quad[i].y)*h],selected=i===side||i===(side+1)%4;
+   assert.ok(Math.abs(shift[0]-(selected?px*normal[0]:0))<1e-8);
+   assert.ok(Math.abs(shift[1]-(selected?px*normal[1]:0))<1e-8);
+  }
+  assert.equal(JSON.stringify(quad),before);count++;
+ }
+ const near=[{x:.1,y:.1},{x:.9,y:.1},{x:.9,y:.995},{x:.1,y:.995}];
+ assert.equal(ui.nudgeSide(near,2,10,1152,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad,2,-200,1152,2048,()=>false),null);
+ assert.equal(ui.nudgeSide(quad,4,1,1152,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad,2,NaN,1152,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad,2,1000,1152,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad.slice().reverse(),2,1,1152,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad,2,1,0,2048,()=>true),null);
+ assert.equal(ui.nudgeSide(quad,2,1,1152,2048,null),null);
+ const a=html.indexOf('function precisionMoveSide('),b=html.indexOf('for(const [id,pixels]',a);
+ const state={quad:quad.map(p=>({...p})),source:{width:1152,height:2048},pending:true,verified:false};
+ const controls={'editor':{hidden:false},'edit-side':{value:'2'},'edit-side-status':{},'corners':{querySelectorAll:()=>quad.map(()=>({style:{}}))}};
+ const factory=new Function('window','$','state','drawFrame','let editIndex=0,editQuad=state.quad,editSource=state.source,editCorner=0;\n'+html.slice(a,b)+'\nreturn {move:precisionMoveSide,quad:()=>editQuad};');
+ const api=factory({DocFixPrecisionEditor:ui,DocFixScanner:{validQuad:()=>true}},id=>controls[id],state,()=>{});
+ assert.equal(api.move(10),true);assert.ok(api.quad()[2].y>quad[2].y);assert.equal(state.pending,true);assert.equal(state.verified,false);
+ controls.editor.hidden=true;assert.equal(api.move(10),false);
+ console.log('PASS '+count+' source-pixel side moves, 8 invalid-input/frame vetoes and actual draft-only editor handler');
+ }

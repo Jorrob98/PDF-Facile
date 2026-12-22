@@ -17,6 +17,26 @@
   if(validate&&validate(moved)!==true)return null;
   return moved;
  }
+ // Move both endpoints along the same physical normal in source pixels.
+ // Reject the entire move rather than clamping one endpoint at the frame.
+ // This only changes a draft quad and never approves a crop.
+ function nudgeSide(q,index,pixels,w,h,validate){
+  if(!Array.isArray(q)||q.length!==4||!Number.isInteger(index)||index<0||index>3||
+     !Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<2||h<2||
+     !Number.isFinite(pixels)||Math.abs(pixels)>Math.min(w,h)*.15||typeof validate!=='function'||
+     Array.from(q).some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<.001||p.x>.999||p.y<.001||p.y>.999))return null;
+  const convex=a=>a.every((p,i)=>{
+   const b=a[(i+1)%4],c=a[(i+2)%4];
+   return ((b.x-p.x)*(c.y-b.y)-(b.y-p.y)*(c.x-b.x))*w*h>4;
+  });
+  if(!convex(q)||validate(q)!==true)return null;
+  const j=(index+1)%4,a=q[index],b=q[j],dx=(b.x-a.x)*w,dy=(b.y-a.y)*h,len=Math.hypot(dx,dy);
+  if(len<2)return null;
+  const tx=dy/len*pixels/w,ty=-dx/len*pixels/h;
+  const moved=q.map((p,i)=>i===index||i===j?{x:p.x+tx,y:p.y+ty}:{...p});
+  if(moved.some(p=>p.x<.001||p.x>.999||p.y<.001||p.y>.999)||!convex(moved)||validate(moved)!==true)return null;
+  return moved;
+ }
  function screenToImage(eventX,eventY,rect,sourceWidth,sourceHeight){
   if(!rect||!(rect.width>0&&rect.height>0))return null;
   return {x:clamp((eventX-rect.left)/rect.width,0,1)*sourceWidth,
@@ -173,5 +193,5 @@
   }catch(e){console.warn('DocFix edge snap unavailable',e);return null;}
  }
 
- window.DocFixPrecisionEditor=Object.freeze({nudge,screenToImage,drawZoom,snapRGBA,snap,version:'1.9.50-candidate'});
+ window.DocFixPrecisionEditor=Object.freeze({nudge,nudgeSide,screenToImage,drawZoom,snapRGBA,snap,version:'1.9.50-candidate'});
 })();
