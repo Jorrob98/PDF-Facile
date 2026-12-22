@@ -1175,7 +1175,7 @@ function detectMrzRows(c){
   return mrzRowRects(g.getImageData(0,0,scratch.width,scratch.height).data,scratch.width,scratch.height);
  }catch{return null;}finally{if(scratch&&scratch!==c)scratch.width=scratch.height=1;}
 }
-async function readMrzRows(source,rects,current,read,{rawLineRetry=false}={}){
+async function readMrzRows(source,rects,current,read,{rawLineRetry=false,evidence=null}={}){
  if(!Array.isArray(rects)||rects.length!==3||typeof read!=='function')return null;
  const records=[];
  for(const threshold of [false,true]){
@@ -1200,6 +1200,7 @@ async function readMrzRows(source,rects,current,read,{rawLineRetry=false}={}){
   }
   const record=validatedTD1(lines.join('\n'));
   if(!record)return null;
+  if(evidence instanceof Map)evidence.set(JSON.stringify(record),record);
   records.push({record,lines:lines.join('\n')});
  }
  // Full row text must agree as well as the checksum-validated fields.
@@ -1256,7 +1257,7 @@ async function recoverTd1Zone(entry,local,hint,current,read=null,zoneEvidence=nu
    const rects=detectMrzRows(c);
    if(!rects)return null;
    if(!w)w=await worker();
-   const record=await readMrzRows(c,rects,current,(zone,threshold,psm)=>recognizeOne(w,zone,psm,false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'),{rawLineRetry:true});
+   const record=await readMrzRows(c,rects,current,(zone,threshold,psm)=>recognizeOne(w,zone,psm,false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'),{rawLineRetry:true,evidence:zoneEvidence});
    if(!record||[...observed.keys()].some(k=>k!==JSON.stringify(record)))return null;
    return current()?record:null;
   }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}

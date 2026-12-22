@@ -126,3 +126,15 @@ async function run(results,{best='',hint={type:'cie',side:'retro'},readText=m,en
   console.log('PASS exact MRZ records: unchecked name/sex disagreements, second zone read retained, duplicate names not independent, conflict veto');
  }
  exactRecordCases().catch(e=>{console.error(e);process.exitCode=1;});
+
+ async function rowConflictEvidence(){
+  const ev=new Map(),source={width:640,height:400},made=[];
+  const parse=new Function('permitZone',clip('function cfValid(','function signals(')+clip('async function readMrzRows(','async function recoverTd1Zone(')+';return readMrzRows;')(()=>{const c={width:100,height:50};made.push(c);return c;});
+  let row=0;
+  const r=await parse(source,rects,()=>true,async(c,threshold)=>({text:(threshold?m.replace('TEST<<ESEMPIO','FEST<<ESEMPIO'):m).split('\n')[row++%3],confidence:95}),{evidence:ev});
+  assert.equal(r,null);assert.equal(ev.size,2);assert.equal(row,6);
+  assert.ok(made.every(c=>c.width===1&&c.height===1));
+  assert.equal(source.width,640);
+  console.log('PASS row-level conflicting valid MRZ records retained for final veto');
+ }
+ rowConflictEvidence().catch(e=>{console.error(e);process.exitCode=1;});
