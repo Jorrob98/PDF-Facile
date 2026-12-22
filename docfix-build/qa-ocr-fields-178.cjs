@@ -326,3 +326,20 @@ assert.ok(display.includes('Campi estratti'));assert.ok(display.includes('<detai
  assert.equal(source.width,w);
  console.log('PASS Code 39 fiscal review: real raster decoder, checksum, quiet zone, spatial agreement, conflict and profile vetoes');
  }
+
+ {
+ const reconcile=new Function(clip('function cfValid(','function td1Check(')+clip('function reconcileFiscalReadings(','async function reviewCodedIdentifier(')+';return reconcileFiscalReadings;')();
+ const create=()=>({structuredFields:[{name:'Codice fiscale (controllo formale)',source:'cf-checksum',value:cf},{name:'Codice fiscale',source:'label',value:cf},{name:'Nome',value:'FACSIMILE'}],pairingEvidence:cf,photoPairEvidence:{type:'cf',id:cf},errors:[]});
+ const barcode=value=>({decoded:{value,rows:7},values:[value]});
+ const proposal=value=>({name:'Codice fiscale',value,confidence:81,reviewOnly:true});
+ let r=create();reconcile(r,[{text:cf}],new Set(),barcode(cf));assert.equal(r.fiscalCrossCheck,'agreement');assert.equal(r.structuredFields.length,3);assert.equal(r.codedReview,undefined);
+ r=create();reconcile(r,[{text:cf}],new Set(),barcode(otherCf));assert.equal(r.fiscalCrossCheck,'conflict');assert.equal(r.structuredFields.length,1);assert.equal(r.pairingEvidence,null);assert.equal(r.photoPairEvidence,null);assert.equal(r.errors.length,1);
+ r=create();r.structuredFields=[];r.codedReview=proposal(cf);reconcile(r,[],new Set([cf]),barcode(cf));assert.equal(r.codedReview.method,'ocr+code39');assert.equal(r.codedReview.confidence,81);assert.equal(r.codedReview.reviewOnly,true);
+ r=create();r.codedReview=proposal(cf);reconcile(r,[],new Set([cf,otherCf]),barcode(cf));assert.equal(r.codedReview,null);assert.equal(r.pairingEvidence,null);
+ r=create();r.structuredFields=[];r.pairingEvidence=null;r.photoPairEvidence=null;reconcile(r,[],new Set(),barcode(cf));assert.equal(r.codedReview.method,'code39');assert.equal(r.codedReview.reviewOnly,true);assert.equal(r.structuredFields.length,0);assert.equal(r.pairingEvidence,null);
+ r=create();reconcile(r,[],new Set(),{decoded:null,values:[cf,otherCf]});assert.equal(r.fiscalCrossCheck,'conflict');
+ r=create();reconcile(r,[],new Set([otherCf]),null);assert.equal(r.fiscalCrossCheck,'conflict');assert.equal(r.structuredFields.length,1);
+ r=create();r.codedReview={name:'Targa (A)',value:'ZZ123ZZ',reviewOnly:true};reconcile(r,[],new Set(),barcode(otherCf));assert.equal(r.codedReview.name,'Targa (A)');
+ r=create();reconcile(r,[],new Set(),null);assert.equal(r.fiscalCrossCheck,undefined);assert.equal(r.structuredFields.length,3);
+ console.log('PASS 9 cross-modal fiscal checks: preserve agreement, reject conflict, retain unrelated fields, never promote barcode');
+ }

@@ -630,7 +630,7 @@ function fiscalChannelRGBA(data,w,h,channel){
 // Narrow Code 39 reader for horizontal fiscal barcodes on EHIC/CIE backs.
 // Review only: exact start/stop, 16 symbols, quiet zones, valid CF checksum,
 // at least three spatially separated rows and no competing valid reading.
-function fiscalBarcodeRGBA(d,w,h){
+function fiscalBarcodeRGBA(d,w,h,evidence=null){
  if(!d||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<400||h<200||w*h>4000000||d.length!==w*h*4)return null;
  const alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',patterns=[0x034,0x121,0x061,0x160,0x031,0x130,0x070,0x025,0x124,0x064,0x109,0x049,0x148,0x019,0x118,0x058,0x00d,0x10c,0x04c,0x01c,0x103,0x043,0x142,0x013,0x112,0x052,0x007,0x106,0x046,0x016,0x181,0x0c1,0x1c0,0x091,0x190,0x0d0];
  const table=new Map(patterns.map((v,i)=>[v,alphabet[i]]));table.set(0x094,'*');
@@ -661,8 +661,14 @@ function fiscalBarcodeRGBA(d,w,h){
    }
   }
  }
- if(hits.size!==1)return null;const [value,rows]=hits.entries().next().value;
- return rows.size>=3&&Math.max(...rows)-Math.min(...rows)>=h*.025?{value,rows:rows.size}:null;
+ if(hits.size!==1){
+  if(evidence instanceof Set&&hits.size>1)for(const value of hits.keys())evidence.add(value);
+  return null;
+ }
+ const [value,rows]=hits.entries().next().value;
+ if(rows.size<3||Math.max(...rows)-Math.min(...rows)<h*.025)return null;
+ if(evidence instanceof Set)evidence.add(value);
+ return {value,rows:rows.size};
 }
 // An explicit CIE rear profile is eligible. A generic Italian TD1 rear
 // needs two independent, agreeing checksum-valid C< records; a barcode
@@ -683,22 +689,61 @@ function fiscalBarcodeProfile(hint,results){
  }
  return seen.size===1&&votes.size>=2;
 }
-function fiscalBarcodeReview(source,hint,results,fields,current){
- if(!current()||!source||!fiscalBarcodeProfile(hint,results)||
-    (fields||[]).some(f=>['cf-checksum','cf-consensus'].includes(f.source)))return null;
- const observed=new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]));
- if(observed.size>1)return null;
+// Read independently of OCR proposals; retain competing valid codes.
+function readFiscalBarcodeEvidence(source,hint,results,current){
+ if(!current()||!source||!fiscalBarcodeProfile(hint,results))return null;
  let c=null;
  try{
   const scale=Math.min(1,1800/Math.max(source.width,source.height));
   c=makeCanvas(source,source.width*scale,source.height*scale);
   if(!c||c===source)return null;
-  const g=c.getContext('2d',{willReadFrequently:true}),r=fiscalBarcodeRGBA(g.getImageData(0,0,c.width,c.height).data,c.width,c.height);
-  if(!r||!current()||[...observed].some(v=>v!==r.value))return null;
-  return {name:'Codice fiscale',value:r.value,reviewOnly:true,method:'code39',rows:r.rows};
+  const g=c.getContext('2d',{willReadFrequently:true}),values=new Set();
+  const decoded=fiscalBarcodeRGBA(g.getImageData(0,0,c.width,c.height).data,c.width,c.height,values);
+  return current()?{decoded,values:[...values]}:null;
  }catch{return null;}finally{if(c&&c!==source)c.width=c.height=1;}
 }
-async function reviewCodedIdentifier(source,target,current,read=null){
+function fiscalBarcodeReview(source,hint,results,fields,current){
+ if((fields||[]).some(f=>['cf-checksum','cf-consensus'].includes(f.source)))return null;
+ const observed=new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]));
+ if(observed.size>1)return null;
+ const scan=readFiscalBarcodeEvidence(source,hint,results,current),r=scan?.decoded;
+ if(!r||[...observed].some(v=>v!==r.value))return null;
+ return {name:'Codice fiscale',value:r.value,reviewOnly:true,method:'code39',rows:r.rows};
+}
+// A formally valid disagreement blocks pairing and fiscal proposals.
+// Never promote a barcode to a structured field or an identity proof.
+function reconcileFiscalReadings(result,results,targeted,barcode){
+ const fiscalField=f=>['cf-checksum','cf-consensus'].includes(f?.source)||/^codice fiscale(?:\s|\(|$)/i.test(String(f?.name||''));
+ const fiscalProposal=result.codedReview?.name==='Codice fiscale'&&result.codedReview.reviewOnly===true;
+ const fields=result.structuredFields||[];
+ const observed=new Set((results||[]).flatMap(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)]));
+ for(const value of targeted||[])if(cfValid(value))observed.add(value);
+ for(const f of fields)if(fiscalField(f)&&cfValid(f.value))observed.add(f.value);
+ if(fiscalProposal&&cfValid(result.codedReview.value))observed.add(result.codedReview.value);
+ const decoded=barcode?.decoded;
+ for(const value of barcode?.values||[])if(cfValid(value))observed.add(value);
+ if(decoded&&cfValid(decoded.value))observed.add(decoded.value);
+ if(observed.size>1){
+  result.structuredFields=fields.filter(f=>!fiscalField(f));
+  if(fiscalProposal)result.codedReview=null;
+  result.pairingEvidence=null;result.photoPairEvidence=null;
+  result.errors??=[];
+  const message='Codici fiscali discordanti tra le letture: nessun abbinamento automatico. Controlla il documento originale.';
+  if(!result.errors.includes(message))result.errors.push(message);
+  result.fiscalCrossCheck='conflict';
+  return;
+ }
+ if(!decoded||!cfValid(decoded.value)||!Number.isInteger(decoded.rows)||decoded.rows<3)return;
+ if(fiscalProposal){
+  result.codedReview={...result.codedReview,method:'ocr+code39',rows:decoded.rows};
+ }else if(!result.codedReview&&!fields.some(f=>['cf-checksum','cf-consensus'].includes(f.source))){
+  result.codedReview={name:'Codice fiscale',value:decoded.value,reviewOnly:true,method:'code39',rows:decoded.rows};
+ }
+ if((results||[]).some(r=>[...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)].includes(decoded.value))||
+    [...(targeted||[])].includes(decoded.value)||fiscalProposal)
+  result.fiscalCrossCheck='agreement';
+}
+async function reviewCodedIdentifier(source,target,current,read=null,fiscalEvidence=null){
  if(!target||!current()||!source?.width||!source?.height)return null;
  const [x0,y0,x1,y1]=target.rect,sx=Math.floor(x0*source.width),sy=Math.floor(y0*source.height),sw=Math.ceil(x1*source.width)-sx,sh=Math.ceil(y1*source.height)-sy;
  if(sw<12||sh<6||sx<0||sy<0||sx+sw>source.width||sy+sh>source.height||sw/sh>22)return null;
@@ -710,6 +755,7 @@ async function reviewCodedIdentifier(source,target,current,read=null){
   const value=String(r?.text||'').trim().toUpperCase();
   if(!cfValid(value))return null;
   observed.add(value);
+  if(fiscalEvidence instanceof Set)fiscalEvidence.add(value);
   return Number.isFinite(r?.confidence)&&r.confidence>=75&&r.confidence<=100?{value,confidence:r.confidence}:null;
  };
  const proposal=(values,confidences)=>current()&&values.length===2&&values[0]===values[1]?{name:target.name,value:values[0],reviewOnly:true,lowConfidence:Math.min(...confidences)<80,confidence:Math.min(...confidences)}:null;
@@ -1368,13 +1414,16 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
   if(entry.splitCount===2&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview)
    result.photoPairEvidence=photoPairEvidence(local.results);
-  const codedTarget=codedZoneTarget(local.results,result.documentHint,result.structuredFields);
-  if(codedTarget&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview){
-   result.codedReview=await reviewCodedIdentifier(entry.processed,codedTarget,current);
+  const codedTarget=codedZoneTarget(local.results,result.documentHint,result.structuredFields),fiscalEvidence=new Set();
+  const cropTrusted=entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview;
+  if(codedTarget&&cropTrusted){
+   result.codedReview=await reviewCodedIdentifier(entry.processed,codedTarget,current,null,fiscalEvidence);
    if(!current())return;
   }
-  if(!result.codedReview&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview){
-   result.codedReview=fiscalBarcodeReview(entry.processed,result.documentHint,local.results,result.structuredFields,current);
+  if(cropTrusted){
+   const barcode=readFiscalBarcodeEvidence(entry.processed,result.documentHint,local.results,current);
+   if(!current())return;
+   reconcileFiscalReadings(result,local.results,fiscalEvidence,barcode);
   }
   if(reviewLocal){
    result.localReview=await readLocalReview(entry.processed,result.text,current);
@@ -1698,7 +1747,8 @@ function openResult(entry){
    ${providers.map(x=>'<span class="ocr-chip">'+escapeHtml(x)+'</span>').join('')}
   </div>
   ${fieldChips(s,r.structuredFields)}
-  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(r.codedReview.method==='code39'?' · codice a barre Code 39, '+escapeHtml(String(r.codedReview.rows))+' righe concordanti':'')+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
+  ${r.codedReview?.reviewOnly===true?'<div class="ocr-local-review"><strong>Rilettura mirata · NON verificata</strong><p>'+escapeHtml(r.codedReview.name)+': '+escapeHtml(r.codedReview.value)+(['code39','ocr+code39'].includes(r.codedReview.method)?(r.codedReview.method==='ocr+code39'?' · OCR e Code 39 concordanti, ':' · codice a barre Code 39, ')+escapeHtml(String(r.codedReview.rows))+' righe concordanti':'')+(r.codedReview.lowConfidence?' · BASSA CONFIDENZA ('+escapeHtml(String(Math.round(r.codedReview.confidence)))+'%)':'')+' — confrontare con l’originale. Non utilizzata nei campi strutturati.</p></div>':''}
+  ${r.fiscalCrossCheck==='agreement'?'<p>Codice fiscale: letture OCR e codice a barre concordanti. Controllo di coerenza, non verifica dell’identità.</p>':''}
   <textarea class="ocr-text" spellcheck="false"></textarea>
   ${r.localReview?'<div class="ocr-local-review"><strong>Confronto riflessi · proposta non verificata</strong><p class="ocr-review-note"></p>'+(r.localReview.review&&r.localReview.alternative?'<textarea class="ocr-text ocr-alt-text" spellcheck="false" readonly aria-label="Lettura alternativa non verificata"></textarea>':'')+'</div>':''}
   ${r.errors?.length?'<p>'+r.errors.map(escapeHtml).join(' · ')+'</p>':''}
