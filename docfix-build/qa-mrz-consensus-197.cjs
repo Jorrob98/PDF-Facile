@@ -91,3 +91,38 @@ async function run(results,{best='',hint={type:'cie',side:'retro'},readText=m,en
   console.log('PASS 6 raw-line MRZ retry cases: strict checksums, bounded retries, no conflict override');
  }
  rawLineCases().catch(e=>{console.error(e);process.exitCode=1;});
+
+ // Name and sex are not covered by the TD1 composite checksum.
+ // Check exact normalized records, preserve disagreements from zone reads,
+ // and do not stop after the first malformed zone pass.
+ async function exactRecordCases(){
+  const differentlyNamed=m.replace('TEST<<ESEMPIO','FEST<<ESEMPIO'),differentSex=m.replace('M301231','F301231');
+  let reads=0;
+  const owned=[],source={width:1600,height:1000};
+  const api=new Function('permitZone','worker','recognizeOne',code+';return {recoverTd1Zone,validatedTD1,resolveVerifiedFields};')(
+   ()=>{const c={width:100,height:100};owned.push(c);return c;},async()=>({}),async()=>{throw Error('unexpected worker');});
+  for(const other of [differentlyNamed,differentSex]){
+   assert.ok(api.validatedTD1(other));
+   assert.equal(api.validatedTD1(m+'\n'+other),null);
+   assert.equal(api.validatedTD1(m+'\n'+other,true).length,2);
+   assert.equal(api.validatedTD1(m+'\n'+m,true).length,1);
+   const fields=[{source:'mrz-check-digits',value:'XX1234567'},{source:'ocr-label',value:'FACSIMILE'}],errors=[];
+   assert.deepEqual(api.resolveVerifiedFields(fields,[p('natural',m),p('contrast',other)],errors),fields.slice(1));assert.equal(errors.length,1);
+  }
+  for(const mode of ['first-invalid','zone-conflict','local-conflict','duplicate-name']){
+   reads=0;const ev=new Map(),errors=[];
+   const local=mode==='local-conflict'?[p('natural',m)]:mode==='duplicate-name'?[p('natural',m),p(' natural ',m)]:[];
+   const val=await api.recoverTd1Zone({processed:source,cropVerified:true},{best:{text:''},results:local},{type:'cie',side:'retro'},()=>true,
+    async()=>{reads++;return {text:mode==='first-invalid'&&reads===1?'MALFORMED':mode==='zone-conflict'&&reads===2?differentlyNamed:mode==='local-conflict'?differentlyNamed:m,confidence:95};},ev);
+   assert.equal(reads,mode==='local-conflict'?1:2);
+   assert.equal(val?.number??null,mode==='duplicate-name'?'XX1234567':null);
+   if(mode==='zone-conflict'||mode==='local-conflict'){
+    assert.deepEqual(api.resolveVerifiedFields([{source:'mrz-check-digits',value:'XX1234567'}],local,errors,null,ev),[]);assert.equal(errors.length,1);
+   }
+   if(mode==='first-invalid')assert.equal(ev.size,1);
+  }
+  assert.ok(owned.every(c=>c.width===1&&c.height===1));assert.equal(source.width,1600);
+  assert.ok(src.includes("result.pairingEvidence=null;result.photoPairEvidence=null;"));
+  console.log('PASS exact MRZ records: unchecked name/sex disagreements, second zone read retained, duplicate names not independent, conflict veto');
+ }
+ exactRecordCases().catch(e=>{console.error(e);process.exitCode=1;});

@@ -166,7 +166,10 @@ function validatedTD1(text,all=false){
   if(!td1Date(birth)||!td1Date(expiry)||!td1Check(number,a[14])||
      !td1Check(birth,b[6])||!td1Check(expiry,b[14])||
      !td1Check(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29),b[29]))continue;
-  const value={number,birth,expiry,issuer:'ITA',documentCode:a.slice(0,2)};
+  // The checked numeric fields do not cover the name row or sex marker.
+  // Retain exact normalized lines for internal consensus, without exposing
+  // them as additional structured fields or guessing any character.
+  const value={number,birth,expiry,issuer:'ITA',documentCode:a.slice(0,2),lineKey:[a,b,c].join('\n')};
   records.set(JSON.stringify(value),value);
  }
  return all?[...records.values()]:records.size===1?[...records.values()][0]:null;
@@ -1202,7 +1205,7 @@ async function readMrzRows(source,rects,current,read,{rawLineRetry=false}={}){
  // Full row text must agree as well as the checksum-validated fields.
  return current()&&records.length===2&&records[0].lines===records[1].lines?records[0].record:null;
 }
-async function recoverTd1Zone(entry,local,hint,current,read=null){
+async function recoverTd1Zone(entry,local,hint,current,read=null,zoneEvidence=null){
  const c=entry?.processed;
  if(!current()||!c?.width||!c?.height||entry.cropVerified!==true||entry.geometryReview||entry.orientationReview||
     entry.manualPending||entry.pageProtected||c.width/c.height<1.35||c.width/c.height>1.92||
@@ -1214,7 +1217,7 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
   const records=validatedTD1(p?.text,true);
   for(const record of records)observed.set(JSON.stringify(record),record);
   if(records.length!==1||typeof p?.name!=='string'||!p.name.trim()||!Number.isFinite(p.confidence)||p.confidence<80||p.confidence>100)continue;
-  const key=JSON.stringify(records[0]);if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name);
+  const key=JSON.stringify(records[0]);if(!votes.has(key))votes.set(key,new Set());votes.get(key).add(p.name.trim());
  }
  if(observed.size>1)return null;
  if(observed.size===1){
@@ -1233,10 +1236,13 @@ async function recoverTd1Zone(entry,local,hint,current,read=null){
    const r=read?await read(zone,threshold):await recognizeOne(w,zone,'6',false,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<');
    if(!current())return null;
    const candidates=validatedTD1(r?.text,true);
+   for(const candidate of candidates){
+    const key=JSON.stringify(candidate);observed.set(key,candidate);
+    if(zoneEvidence instanceof Map)zoneEvidence.set(key,candidate);
+   }
    if(candidates.length>1)return null;
-   if(candidates.length===1)observed.set(JSON.stringify(candidates[0]),candidates[0]);
    if(observed.size>1)return null;
-   if(!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100||candidates.length!==1){zoneIncomplete=true;break;}
+   if(!Number.isFinite(r?.confidence)||r.confidence<75||r.confidence>100||candidates.length!==1){zoneIncomplete=true;continue;}
    const mrz=candidates[0];
    results.push(mrz);
   }catch(error){if(String(error?.message||error)==='Tempo massimo OCR locale superato')await releaseWorkerNow();return null;}
@@ -1325,13 +1331,14 @@ function td1Fields(m){
 }
 // Keep raw OCR available, but remove a validated label when distinct
 // checksum-valid values disagree between preprocessing passes.
-function resolveVerifiedFields(fields,results,errors,zone=null){
+function resolveVerifiedFields(fields,results,errors,zone=null,zoneEvidence=null){
  const codes=new Set(),mrzs=new Set();
  for(const r of results||[]){
   for(const cf of [...fiscalCandidates(r?.text),...wrappedFiscalCandidates(r?.text)])codes.add(cf);
   for(const m of validatedTD1(r?.text,true))mrzs.add(JSON.stringify(m));
  }
  if(zone)mrzs.add(JSON.stringify(zone));
+ if(zoneEvidence instanceof Map)for(const key of zoneEvidence.keys())mrzs.add(key);
  const cfConflict=codes.size>1,mrzConflict=mrzs.size>1;
  if(cfConflict)errors.push('Codici fiscali discordanti nelle letture OCR: controlla il documento originale.');
  if(mrzConflict)errors.push('Dati MRZ discordanti nelle letture OCR: controlla il documento originale.');
@@ -1406,14 +1413,18 @@ async function analyzeEntry(entry,force=false,reviewLocal=false){
    localPasses:local.results.map(x=>({name:x.name,confidence:x.confidence,score:x.score}))
   };
   const extraCf=consensusFiscalFields(local.results,result.documentHint);
-  const m=await recoverTd1Zone(entry,local,result.documentHint,current);
+  const zoneEvidence=new Map();
+  const m=await recoverTd1Zone(entry,local,result.documentHint,current,null,zoneEvidence);
   if(!current())return;
-  result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m);
+  result.structuredFields=resolveVerifiedFields(mergeDisplayFields([...validatedFields(final.text,result.documentHint),...extraCf,...td1Fields(m)],result.structuredFields),local.results,errors,m,zoneEvidence);
   result.structuredFields=reconcileBusinessFields(result.structuredFields,local.results,errors);
   result.structuredFields=mergeDisplayFields(result.structuredFields,codedFieldConsensus(local.results,result.documentHint,errors));
   result.pairingEvidence=pairingEvidence(local.results,result.documentHint,result.permitIdentifier);
   if(entry.splitCount===2&&entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview)
    result.photoPairEvidence=photoPairEvidence(local.results);
+  if(errors.includes('Dati MRZ discordanti nelle letture OCR: controlla il documento originale.')){
+   result.pairingEvidence=null;result.photoPairEvidence=null;
+  }
   const codedTarget=codedZoneTarget(local.results,result.documentHint,result.structuredFields),fiscalEvidence=new Set();
   const cropTrusted=entry.cropVerified===true&&!entry.manualPending&&!entry.geometryReview&&!entry.orientationReview;
   if(codedTarget&&cropTrusted){
