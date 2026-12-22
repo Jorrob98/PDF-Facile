@@ -1,4 +1,4 @@
-name: DocFix Windows precise whole-side editor (no publication)
+name: DocFix Windows exact MRZ consensus and cross-modal safety (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -21,46 +21,21 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '4f2980b292fc3df171ebd5b277d508e4cdaa4057'
+          ref: 'd97322edfe252d43e9d1f6055017ff2108ad78b3'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and new side-editor regressions
+      - name: Verify pinned laboratory source and affected MRZ and pairing regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '4f2980b292fc3df171ebd5b277d508e4cdaa4057'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'f6218f15a54143526d0c054a4bc1cab91899bb06'){throw 'DocFix tree changed'}
-          node qa-precision-corner-editor-150.cjs
-          if($LASTEXITCODE -ne 0){throw 'Precision side editor regression failed'}
-      - name: Prepare exact DocFix Electron and offline OCR dependencies
-        id: vendor
-        run: |
-          npm install --no-audit --no-fund
-          if($LASTEXITCODE -ne 0){throw 'Dependency install failed'}
-          npm run prepare-vendor
-          if($LASTEXITCODE -ne 0){throw 'Vendor preparation failed'}
-          [IO.File]::WriteAllBytes((Join-Path $PWD 'build/icon.png'),[Convert]::FromBase64String((Get-Content 'build/icon.b64' -Raw)))
-          $resolved=@(node -e "console.log(require('electron'))")
-          $paths=@($resolved | ForEach-Object {$_.ToString().Trim()} | Where-Object {$_ -match '^[A-Za-z]:[\\/].*electron\.exe$' -and (Test-Path -LiteralPath $_ -PathType Leaf)} | Select-Object -Unique)
-          if($paths.Count -ne 1){throw 'Electron runtime missing or ambiguous'}
-          "DOCFIX_QA_ELECTRON=$($paths[0])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run actual whole-side controls in Electron
-        run: |
-          $ErrorActionPreference='Stop'
-          Copy-Item -Recurse -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'group-qa') -Destination (Join-Path $env:GITHUB_WORKSPACE 'candidate/group-qa')
-          node ../group-qa/prepare.cjs
-          if($LASTEXITCODE -ne 0){throw 'QA launcher setup failed'}
-          $out=Join-Path $env:RUNNER_TEMP 'pdf.stdout'
-          $err=Join-Path $env:RUNNER_TEMP 'pdf.stderr'
-          $profile=Join-Path $env:RUNNER_TEMP 'pdf-profile'
-          $argsList=@('"' + $PWD.Path + '"','--self-test',('"' + '--user-data-dir='+$profile+'"'))
-          $p=Start-Process -FilePath $env:DOCFIX_QA_ELECTRON -ArgumentList $argsList -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          if(!$p.WaitForExit(480000)){Stop-Process -Id $p.Id -Force;throw 'Electron test timed out'}
-          $p.Refresh()
-          $raw=Get-Content $out,$err -ErrorAction SilentlyContinue | Out-String
-          Write-Host $raw
-          if($p.ExitCode -ne 0 -or $raw -notmatch 'WINDOWS_AB_RESULT' -or $raw -match 'WINDOWS_AB_FAIL'){throw 'Actual side editor failed'}
-          if($raw -match 'failed to load ./ita.special-words'){throw 'Italian dictionary warning regressed'}
+          if((git rev-parse HEAD) -ne 'd97322edfe252d43e9d1f6055017ff2108ad78b3'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'bd50e2a2331b9477978ac30a5b9b319e51f06363'){throw 'DocFix tree changed'}
+          node qa-mrz-consensus-197.cjs
+          if($LASTEXITCODE -ne 0){throw 'Exact MRZ consensus regression failed'}
+          node qa-ocr-fields-178.cjs
+          if($LASTEXITCODE -ne 0){throw 'Fiscal and MRZ integration regression failed'}
+          node qa-complex-pairing-183.cjs
+          if($LASTEXITCODE -ne 0){throw 'Pairing regression failed'}
