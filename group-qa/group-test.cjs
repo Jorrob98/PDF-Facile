@@ -19,27 +19,28 @@ module.exports=async function groupWindowsQA(){
  const hash=async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',g.getImageData(0,0,c.width,c.height).data))).join(',');
  const before=await hash(),t=performance.now(),hint={type:'cf',side:'retro'};
  try{
-  const result=api.fiscalBarcodeReview(c,hint,[],[],()=>true),elapsedMs=Math.round(performance.now()-t);
-  check(result?.method==='code39'&&result.reviewOnly===true&&result.value===expected&&result.rows>=3,'Actual barcode decode failed');
-  check(!api.fiscalBarcodeReview(c,hint,[{text:other}],[],()=>true),'Contradictory OCR accepted');
-  // CIE and generic TD1 profiles have distinct gates. Synthetic values only.
-  const ci=api.fiscalBarcodeReview(c,{type:'cie',side:'retro'},[],[],()=>true);
-  check(ci?.reviewOnly===true&&ci.value===expected,'Explicit CIE rear not decoded');
-  check(!api.fiscalBarcodeReview(c,{type:'cie',side:'fronte'},[],[],()=>true),'CIE front accepted');
-  const digit=s=>String([...s].reduce((n,k,i)=>n+(k==='<'?0:/\d/.test(k)?+k:k.charCodeAt(0)-55)*[7,3,1][i%3],0)%10);
-  const mrz=id=>{
-   const birth='900101',expiry='301231',a='C<ITA'+id+digit(id)+'<'.repeat(15),b=birth+digit(birth)+'M'+expiry+digit(expiry)+'ITA'+'<'.repeat(11);
-   return a+'\n'+b+digit(a.slice(5)+b.slice(0,7)+b.slice(8,15)+b.slice(18,29))+'\n'+'FACSIMILE<<PROVA'.padEnd(30,'<');
-  };
-  const m=mrz('ZZ12345ZZ'),n=mrz('ZZ54321ZZ'),p=(text,name='natural',confidence=95)=>({text,name,confidence});
-  const generic={type:'id-td1',side:'retro'};
-  const r=api.fiscalBarcodeReview(c,generic,[p(m),p(m,'contrast')],[],()=>true);
-  check(r?.reviewOnly===true&&r.value===expected,'Verified reciprocal C< profile not decoded');
-  check(!api.fiscalBarcodeReview(c,generic,[p(m)],[],()=>true),'Single MRZ pass accepted');
-  check(!api.fiscalBarcodeReview(c,generic,[p(m),p(n,'contrast',40)],[],()=>true),'Conflicting MRZ accepted');
-  check(!api.fiscalBarcodeReview(c,{type:'licence',side:'retro'},[p(m),p(m,'contrast')],[],()=>true),'Unrelated document accepted');
-  check(!api.fiscalBarcodeReview(c,hint,[],[{source:'cf-checksum'}],()=>true),'Existing verified result overridden');
+  const barcode=api.readFiscalBarcodeEvidence(c,hint,[],()=>true);
+  check(barcode?.decoded?.value===expected&&barcode.values.length===1,'Actual independent barcode read failed');
+  const elapsedMs=Math.round(performance.now()-t);
+  const target={kind:'fiscal',name:'Codice fiscale',rect:[.16,.60,.65,.66],observed:[]};
+  const empty=()=>({structuredFields:[],pairingEvidence:expected,photoPairEvidence:{type:'cf',id:expected},errors:[]});
+  // Simulated OCR outcomes, real production reread lifecycle and barcode.
+  let calls=0,evidence=new Set(),r=empty();
+  r.codedReview=await api.reviewCodedIdentifier(c,target,()=>true,async()=>({text:expected,confidence:85}),evidence);
+  check(evidence.size===1&&r.codedReview?.value===expected,'Targeted evidence not retained');
+  api.reconcileFiscalReadings(r,[],evidence,barcode);
+  check(r.codedReview?.method==='ocr+code39'&&r.codedReview.reviewOnly&&r.structuredFields.length===0,'Agreement improperly promoted');
+  evidence=new Set();r=empty();
+  r.codedReview=await api.reviewCodedIdentifier(c,target,()=>true,async()=>({text:++calls===1?expected:other,confidence:40}),evidence);
+  check(!r.codedReview&&evidence.size===2,'Rejected targeted conflict lost');
+  api.reconcileFiscalReadings(r,[],evidence,barcode);
+  check(r.fiscalCrossCheck==='conflict'&&!r.codedReview&&!r.pairingEvidence&&!r.photoPairEvidence,'Conflict escaped reconciliation');
+  r=empty();r.structuredFields=[{name:'Codice fiscale (controllo formale)',source:'cf-checksum',value:other},{name:'Nome',value:'FACSIMILE'}];
+  api.reconcileFiscalReadings(r,[{text:other}],new Set(),barcode);
+  check(r.fiscalCrossCheck==='conflict'&&r.structuredFields.length===1&&r.structuredFields[0].name==='Nome','Conflicting structured field retained');
+  r=empty();r.pairingEvidence=null;r.photoPairEvidence=null;api.reconcileFiscalReadings(r,[],new Set(),barcode);
+  check(r.codedReview?.method==='code39'&&r.codedReview.reviewOnly&&r.structuredFields.length===0&&!r.pairingEvidence,'Barcode alone promoted');
   check(await hash()===before,'Source pixels changed');
-  return {scope:'actual Electron canvas Code39 read with entirely fabricated fiscal code',correct:true,reviewOnly:true,rows:result.rows,elapsedMs,conflictVeto:true,cieProfile:true,reciprocalTd1Profile:true,profileVeto:true,existingFieldVeto:true,originalPixelsUnchanged:true};
+  return {scope:'actual Electron barcode and production targeted OCR lifecycle with simulated text outcomes',barcodeRows:barcode.decoded.rows,elapsedMs,agreementReviewOnly:true,discardedTargetedConflictRetained:true,structuredConflictVeto:true,barcodeOnlyNotPromoted:true,originalPixelsUnchanged:true};
  }finally{c.width=c.height=1;}
 };
