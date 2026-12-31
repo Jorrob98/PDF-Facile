@@ -3628,7 +3628,9 @@ function cieBottomContext(){
  if(!e||e.manualPending!==true||e.cropVerified===true||e.twoUp!==true||e.splitCount!==2||e.orientationReview||
     hint?.type!=='cie'||hint.side!=='retro'||!editSource||e.rotation!==editRotation||!e.sourceQuad)return null;
  const peers=entries.filter(x=>x!==e&&x.original===e.original);
- if(peers.length!==1||peers[0].splitCount!==2||peers[0].cropVerified!==true||peers[0].manualPending||peers[0].geometryReview||!peers[0].sourceQuad)return null;
+ if(peers.length!==1||!Number.isInteger(e.sourceIndex)||!Number.isInteger(e.splitSlot)||e.splitSlot<0||e.splitSlot>1||
+    peers[0].twoUp!==true||peers[0].splitCount!==2||peers[0].sourceIndex!==e.sourceIndex||peers[0].splitSlot!==1-e.splitSlot||
+    peers[0].cropVerified!==true||peers[0].manualPending||peers[0].geometryReview||!peers[0].sourceQuad)return null;
  const other=rotatedQuad(peers[0].sourceQuad,editRotation);
  const expected=rotatedQuad(e.sourceQuad,editRotation);
  if(!editQuad||editQuad.some((p,i)=>Math.hypot(p.x-expected[i].x,p.y-expected[i].y)>.000001))return null;

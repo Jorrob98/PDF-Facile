@@ -154,3 +154,42 @@ console.log('PASS: precise editor 1/10 original-pixel moves at 820/1600/2040, ce
  assert.ok(html.includes('hidden=!cieBottomContext()'));assert.ok(html.includes('e.manualPending!==true||e.cropVerified===true'));
  console.log('PASS selective CI draft: one positive, 11 negative cases, independent pixel snap and scratch release');
  }
+
+ {
+ // Actual source-pixel algorithms; synthetic rasters and resize adapter.
+ const host={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'app/card-quad-audit.js'),'utf8'),{window:host,Math});
+ const w=1600,h=1200,box=(l,t,r,b)=>[{x:l/w,y:t/h},{x:r/w,y:t/h},{x:r/w,y:b/h},{x:l/w,y:b/h}];
+ const source={width:w,height:h},q=box(180,120,980,580),truth=box(180,120,980,625),other=box(180,790,980,1170);
+ const hint={type:'cie',side:'retro'};
+ function trial(mode,rough=q,peer=other,profile=hint){
+  const made=[],scan={validQuad:q=>Array.isArray(q)&&q.length===4&&q.every(p=>p.x>0&&p.x<1&&p.y>0&&p.y<1),
+   resize:(s,n)=>{
+    const sw=n,sh=Math.round(n*h/w),data=new Uint8ClampedArray(sw*sh*4);
+    for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+     const px=x*w/sw,py=y*h/sh,inside=px>=180&&px<=980&&py>=120&&py<=(['fake-step','fake-stripe','no-border'].includes(mode)?690:625);
+     let color=inside?[190,220,230]:[100,100,100];
+     if(mode==='weak'&&py>570&&px>=180&&px<=980)color=[105,105,105];
+     if(inside&&mode==='inner-line'&&py>575&&py<585)color=[30,30,30];
+     if(inside&&mode==='fake-step'&&py>625)color=[105,105,105];
+     if(inside&&mode==='fake-stripe'&&py>618&&py<632)color=[30,30,30];
+     data.set([...color,255],(y*sw+x)*4);
+    }
+    const c={width:sw,height:sh,getContext:()=>({getImageData:()=>({data})})};made.push(c);return c;
+   }};
+  const result=ui.cieBottomProposal(source,rough,[peer],profile,scan,host.DocFixQuadAudit);
+  assert.ok(made.every(c=>c.width===1&&c.height===1));
+  assert.equal(source.width,w);
+  return result;
+ }
+ const rect=a=>[Math.min(...a.map(p=>p.x)),Math.min(...a.map(p=>p.y)),Math.max(...a.map(p=>p.x)),Math.max(...a.map(p=>p.y))];
+ const area=a=>Math.max(0,a[2]-a[0])*Math.max(0,a[3]-a[1]);
+ const coverage=a=>{const t=rect(truth),u=rect(a),overlap=Math.max(0,Math.min(t[2],u[2])-Math.max(t[0],u[0]))*Math.max(0,Math.min(t[3],u[3])-Math.max(t[1],u[1]));return {coverage:100*overlap/area(t),residual:100*(area(u)-overlap)/area(u)};};
+ const before=coverage(q),after=[];
+ for(const mode of ['strong','inner-line']){
+  const r=trial(mode);assert.ok(r?.needsReview&&r.physicallyVerified===false,mode+' missing');
+  const metrics=coverage(r.quad);assert.ok(metrics.coverage>=99&&metrics.residual<=1&&metrics.coverage>before.coverage+5,mode+' inaccurate');after.push(metrics);
+ }
+ const negatives=[trial('weak'),trial('fake-step'),trial('fake-stripe'),trial('no-border'),trial('strong',truth),trial('strong',q,box(180,635,980,1100)),trial('strong',q,other,{type:'cf',side:'retro'}),trial('strong',q,other,{type:'cie',side:'fronte'})];
+ assert.ok(negatives.every(x=>x===null),'false proposal on negative raster');
+ console.log('PASS actual pixel audits and snap: '+JSON.stringify({before,after,proposals:2,negativeCases:negatives.length,falsePositiveProposals:negatives.filter(Boolean).length,manualOnly:true}));
+ }

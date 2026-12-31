@@ -225,6 +225,31 @@
      delta>=.025&&delta<=.105&&Math.abs(s.long/b.long-1)<=.025&&
      length(q[0],rough[0])<=b.short*.012&&length(q[1],rough[1])<=b.short*.012;
   };
+  // Veto a boundary when either longitudinal side continues beyond it.
+  // This catches low-contrast printed bands which mimic the table colour.
+  // A missing measurable continuation is not proof of absence.
+  function sideContinues(canvas,q){
+   const sw=canvas.width,sh=canvas.height,g=canvas.getContext('2d',{willReadFrequently:true});
+   const d=g.getImageData(0,0,sw,sh).data;
+   for(const [top,bottom] of [[0,3],[1,2]]){
+    const a={x:q[top].x*sw,y:q[top].y*sh},z={x:q[bottom].x*sw,y:q[bottom].y*sh};
+    const dx=z.x-a.x,dy=z.y-a.y,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+    if(len<65)return true;
+    const values=[];
+    for(let i=0;i<15;i++){
+     const t=.035+.09*i/14,x=z.x+dx*t,y=z.y+dy*t;
+     const dist=Math.max(2,Math.min(5,len*.009));
+     const p=[Math.round(x+nx*dist),Math.round(y+ny*dist)],r=[Math.round(x-nx*dist),Math.round(y-ny*dist)];
+     if([p,r].some(k=>k[0]<1||k[0]>=sw-1||k[1]<1||k[1]>=sh-1))return true;
+     const u=(p[1]*sw+p[0])*4,v=(r[1]*sw+r[0])*4;
+     if(d[u+3]!==255||d[v+3]!==255)return true;
+     values.push([d[u]-d[v],d[u+1]-d[v+1],d[u+2]-d[v+2]]);
+    }
+    const mean=[0,1,2].map(k=>median(values.map(v=>v[k]))),m=Math.hypot(...mean);
+    if(m>=5&&values.filter(v=>v.reduce((sum,c,i)=>sum+c*mean[i],0)/m>=4).length>=11)return true;
+   }
+   return false;
+  }
   const scratch=new Set();
   try{
    const first=scan.resize(source,880);if(!first||!first.width||!first.height)return null;if(first!==source)scratch.add(first);
@@ -241,7 +266,7 @@
     // The existing independent source-edge snap uses a different material
     // contrast score and must identify all four sides near the same result.
     const ref=snap(second,z.quad);
-    if(ref?.matchedSides!==4||!fits(ref.quad)||!close(ref.quad,z.quad,.012))continue;
+    if(ref?.matchedSides!==4||!fits(ref.quad)||!close(ref.quad,z.quad,.012)||sideContinues(first,z.quad)||sideContinues(second,z.quad))continue;
     choices.push({quad:z.quad,margin});
    }
    if(!choices.length||choices.some(c=>!close(c.quad,choices[0].quad,.012)))return null;
