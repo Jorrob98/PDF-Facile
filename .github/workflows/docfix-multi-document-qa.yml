@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'd97322edfe252d43e9d1f6055017ff2108ad78b3'
+          ref: '586d00ef7d618ae0bdfa45c1c81c47bddc957104'
           path: candidate
           fetch-depth: 2
           persist-credentials: false
@@ -31,8 +31,8 @@ jobs:
       - name: Verify pinned laboratory source and affected MRZ and pairing regressions
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne 'd97322edfe252d43e9d1f6055017ff2108ad78b3'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'bd50e2a2331b9477978ac30a5b9b319e51f06363'){throw 'DocFix tree changed'}
+          if((git rev-parse HEAD) -ne '586d00ef7d618ae0bdfa45c1c81c47bddc957104'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'dce17ab3e64204d59c2abbcfb18312e2de12152a'){throw 'DocFix tree changed'}
           node qa-mrz-consensus-197.cjs
           if($LASTEXITCODE -ne 0){throw 'Exact MRZ consensus regression failed'}
           node qa-ocr-fields-178.cjs
