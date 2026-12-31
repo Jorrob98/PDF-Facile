@@ -1,4 +1,4 @@
-name: DocFix Windows exact MRZ consensus and cross-modal safety (no publication)
+name: DocFix Windows selective CI margin and existing reserve download audit (no publication)
 on:
   push:
     branches: [docfix-multi-document-windows-qa]
@@ -8,34 +8,45 @@ permissions:
 jobs:
   panel:
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
         working-directory: candidate/docfix-build
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: '586d00ef7d618ae0bdfa45c1c81c47bddc957104'
+          ref: '55d514becf73ad62d99447319ffa75ca06931c2f'
           path: candidate
-          fetch-depth: 2
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify pinned laboratory source and affected MRZ and pairing regressions
+      - name: Run affected precision and selective-margin tests on synthetic pixels
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD) -ne '586d00ef7d618ae0bdfa45c1c81c47bddc957104'){throw 'Lab source changed'}
-          if((git rev-parse HEAD:docfix-build) -ne 'dce17ab3e64204d59c2abbcfb18312e2de12152a'){throw 'DocFix tree changed'}
-          node qa-mrz-consensus-197.cjs
-          if($LASTEXITCODE -ne 0){throw 'Exact MRZ consensus regression failed'}
-          node qa-ocr-fields-178.cjs
-          if($LASTEXITCODE -ne 0){throw 'Fiscal and MRZ integration regression failed'}
-          node qa-complex-pairing-183.cjs
-          if($LASTEXITCODE -ne 0){throw 'Pairing regression failed'}
+          if((git rev-parse HEAD) -ne '55d514becf73ad62d99447319ffa75ca06931c2f'){throw 'Lab source changed'}
+          if((git rev-parse HEAD:docfix-build) -ne 'd045be2ca12818941af7e5eada632e296aff17d8'){throw 'DocFix tree changed'}
+          node qa-precision-corner-editor-150.cjs
+          if($LASTEXITCODE -ne 0){throw 'Selective margin regression failed'}
+      - name: Download and verify two existing full-install reserve assets, no upload
+        run: |
+          $ErrorActionPreference='Stop'
+          $items=@(
+            @{version='1.9.95';size=181500957;sha='16c5d1db9c2cb1bc17259e19beb596bc5d4fbed173dd4fbac34e60548f20754c'},
+            @{version='1.9.94';size=181499358;sha='33736ffc3fa1c4d75c01f1d3e37c6b5c7c1fcf065839106083fa0fc2f4fb8b99'}
+          )
+          foreach($item in $items){
+            $v=$item.version
+            $f=Join-Path $env:RUNNER_TEMP ("DocFix_Setup_"+$v+".exe")
+            try{
+              $url="https://github.com/Jorrob98/PDF-Facile/releases/download/v"+$v+"/DocFix_Setup_"+$v+".exe"
+              Invoke-WebRequest -Uri $url -OutFile $f -TimeoutSec 120
+              $size=(Get-Item -LiteralPath $f).Length
+              $hash=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
+              if($size -ne $item.size -or $hash -ne $item.sha){throw 'Reserve size or digest mismatch'}
+              $s=Get-AuthenticodeSignature -FilePath $f
+              Write-Host ("RESERVE_DOWNLOAD_VERIFIED "+$v+" bytes="+$size+" sha256="+$hash+" signature="+$s.Status)
+            }finally{if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f -Force}}
+          }
