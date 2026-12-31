@@ -193,5 +193,61 @@
   }catch(e){console.warn('DocFix edge snap unavailable',e);return null;}
  }
 
- window.DocFixPrecisionEditor=Object.freeze({nudge,nudgeSide,screenToImage,drawZoom,snapRGBA,snap,version:'1.9.50-candidate'});
+ // Selective CI rear recovery: geometry and original pixels, not OCR text
+ // as proof of the perimeter. All outputs remain uncommitted editor drafts.
+ function cieBottomProposal(source,rough,neighbours,hint,scan,audit){
+  if(hint?.type!=='cie'||hint.side!=='retro'||!source||!scan?.validQuad||!scan?.resize||!audit?.inspectCanvas||
+     !Array.isArray(neighbours)||neighbours.length!==1||!scan.validQuad(rough)||!scan.validQuad(neighbours[0]))return null;
+  const w=source.width,h=source.height;
+  if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||Math.max(w,h)<1400||Math.min(w,h)<600||w*h>12000000)return null;
+  const length=(a,b)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h),shape=q=>{
+   const long=(length(q[0],q[1])+length(q[2],q[3]))/2,short=(length(q[1],q[2])+length(q[3],q[0]))/2;
+   return {long,short,ratio:long/short};
+  };
+  const b=shape(rough),target=85.60/53.98;
+  if(!Number.isFinite(b.ratio)||b.short<120||b.ratio<1.64||b.ratio>1.82)return null;
+  const close=(a,z,t)=>a.every((p,i)=>length(p,z[i])<=b.short*t);
+  const bounds=q=>[Math.min(...q.map(p=>p.x*w)),Math.min(...q.map(p=>p.y*h)),Math.max(...q.map(p=>p.x*w)),Math.max(...q.map(p=>p.y*h))];
+  const other=bounds(neighbours[0]),clear=q=>{
+   const z=bounds(q),gap=b.short*.025;
+   return z[2]+gap<other[0]||other[2]+gap<z[0]||z[3]+gap<other[1]||other[3]+gap<z[1];
+  };
+  const valid=q=>Array.isArray(q)&&q.length===4&&q.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>.003&&p.x<.997&&p.y>.003&&p.y<.997)&&scan.validQuad(q)&&clear(q);
+  if(!valid(rough))return null;
+  // No inferred shape or printed rim can establish a four-side boundary.
+  const strong=r=>r?.verified===true&&!r.reviewOnly&&!r.printedRim&&valid(r.quad)&&r.support?.sidesOk===4&&
+   Array.isArray(r.support.coverage)&&r.support.coverage.length===4&&Array.from(r.support.coverage).every(v=>Number.isFinite(v)&&v>=.83&&v<=1)&&
+   r.support.strength>=32&&r.support.areaChange>=.94&&r.support.areaChange<=1.10&&r.confidence>=.90&&r.confidence<=1;
+  const fits=q=>{
+   if(!valid(q))return false;
+   const s=shape(q),delta=(s.short-b.short)/b.short;
+   return Math.abs(s.ratio-target)<=.035&&Math.abs(s.ratio-target)<Math.abs(b.ratio-target)*.5&&
+     delta>=.025&&delta<=.105&&Math.abs(s.long/b.long-1)<=.025&&
+     length(q[0],rough[0])<=b.short*.012&&length(q[1],rough[1])<=b.short*.012;
+  };
+  const scratch=new Set();
+  try{
+   const first=scan.resize(source,880);if(!first||!first.width||!first.height)return null;if(first!==source)scratch.add(first);
+   const second=scan.resize(source,1400);if(!second||!second.width||!second.height||second===first)return null;if(second!==source)scratch.add(second);
+   if(Math.max(second.width,second.height)<Math.max(first.width,first.height)*1.25)return null;
+   // An already visible original perimeter vetoes any proposed extension.
+   if(audit.inspectCanvas(first,rough,{format:'card'})?.verified===true||
+      audit.inspectCanvas(second,rough,{format:'card'})?.verified===true)return null;
+   const choices=[];
+   for(const margin of [.02,.04,.06,.08,.10]){
+    const q=nudgeSide(rough,2,b.short*margin,w,h,valid);if(!q||!fits(q))continue;
+    const a=audit.inspectCanvas(first,q,{format:'card'}),z=audit.inspectCanvas(second,q,{format:'card'});
+    if(!strong(a)||!strong(z)||!fits(a.quad)||!fits(z.quad)||!close(a.quad,z.quad,.012)||!close(q,z.quad,.023))continue;
+    // The existing independent source-edge snap uses a different material
+    // contrast score and must identify all four sides near the same result.
+    const ref=snap(second,z.quad);
+    if(ref?.matchedSides!==4||!fits(ref.quad)||!close(ref.quad,z.quad,.012))continue;
+    choices.push({quad:z.quad,margin});
+   }
+   if(!choices.length||choices.some(c=>!close(c.quad,choices[0].quad,.012)))return null;
+   const best=choices.reduce((a,c)=>Math.abs(shape(c.quad).ratio-target)<Math.abs(shape(a.quad).ratio-target)?c:a);
+   return {quad:best.quad.map(p=>({...p})),margin:best.margin,needsReview:true,physicallyVerified:false,method:'cie-bottom-reference-agreement'};
+  }catch{return null;}finally{for(const c of scratch)c.width=c.height=1;}
+ }
+ window.DocFixPrecisionEditor=Object.freeze({cieBottomProposal,nudge,nudgeSide,screenToImage,drawZoom,snapRGBA,snap,version:'1.9.50-candidate'});
 })();

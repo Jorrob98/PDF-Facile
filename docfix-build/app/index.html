@@ -155,6 +155,7 @@ body{min-height:100vh;background:radial-gradient(circle at 18% -10%,#dcf6f0 0,tr
    <button id="edit-side-in10" type="button">− 10 px</button><button id="edit-side-out10" type="button">+ 10 px</button>
    <small id="edit-side-status" aria-live="polite">− verso l’interno · + verso l’esterno. Entrambi gli angoli si spostano insieme.</small>
   </div>
+  <button id="edit-cie-bottom" type="button" hidden>Prova recupero bordo inferiore CI</button>
   <button id="edit-edge-snap" type="button">✦ Aggancia ai bordi esterni</button>
   <small id="edit-edge-result">Aggancio facoltativo: funziona soltanto quando almeno tre lati sono ben distinguibili. Ricontrolla sempre i quattro angoli.</small>
   <small>Ogni spostamento agisce sui pixel della foto originale, non sull'anteprima.</small><small id="edit-suggestion" aria-live="polite"></small><button id="edit-reset-learning" type="button">Azzera margini appresi</button>
@@ -3622,6 +3623,29 @@ function precisionMoveSide(pixels){
 }
 for(const [id,pixels] of [['edit-side-in',-1],['edit-side-out',1],['edit-side-in10',-10],['edit-side-out10',10]])
  $(id).onclick=()=>precisionMoveSide(pixels);
+function cieBottomContext(){
+ const e=entries[editIndex],hint=e?.ocrResult?.documentHint;
+ if(!e||e.manualPending!==true||e.cropVerified===true||e.twoUp!==true||e.splitCount!==2||e.orientationReview||
+    hint?.type!=='cie'||hint.side!=='retro'||!editSource||e.rotation!==editRotation||!e.sourceQuad)return null;
+ const peers=entries.filter(x=>x!==e&&x.original===e.original);
+ if(peers.length!==1||peers[0].splitCount!==2||peers[0].cropVerified!==true||peers[0].manualPending||peers[0].geometryReview||!peers[0].sourceQuad)return null;
+ const other=rotatedQuad(peers[0].sourceQuad,editRotation);
+ const expected=rotatedQuad(e.sourceQuad,editRotation);
+ if(!editQuad||editQuad.some((p,i)=>Math.hypot(p.x-expected[i].x,p.y-expected[i].y)>.000001))return null;
+ return {hint,other};
+}
+$('edit-cie-bottom').onclick=()=>{
+ const ctx=cieBottomContext();
+ const result=ctx&&window.DocFixPrecisionEditor?.cieBottomProposal(editSource,editQuad,[ctx.other],ctx.hint,window.DocFixScanner,window.DocFixQuadAudit);
+ if(!result?.quad){
+  $('edit-edge-result').textContent='Bordo inferiore non dimostrato: contorno precedente conservato. Correggi il lato manualmente.';
+  return;
+ }
+ editQuad=result.quad;
+ $('corners').querySelectorAll('.corner').forEach((el,i)=>{el.style.left=(editQuad[i].x*100)+'%';el.style.top=(editQuad[i].y*100)+'%';});
+ $('edit-edge-result').textContent='Proposta selettiva: controlla tutti i bordi e applica il ritaglio. Nessuna conferma automatica.';
+ drawFrame();
+};
 $('edit-edge-snap').onclick=()=>{
  if(editIndex<0||!editSource||!editQuad)return;
  const matched=window.DocFixPrecisionEditor?.snap?.(editSource,editQuad)||null;
@@ -3650,6 +3674,7 @@ document.addEventListener('keydown',ev=>{
  else if(['1','2','3','4'].includes(ev.key)){editCorner=Number(ev.key)-1;drawPreciseZoom();}
 });
 function updateEditor(){
+ $('edit-cie-bottom').hidden=!cieBottomContext();
  $('edit-side').value='2';$('edit-side-status').textContent='− verso l’interno · + verso l’esterno. Entrambi gli angoli si spostano insieme.';
  $('edit-edge-result').textContent='Aggancio facoltativo: funziona soltanto con bordi ben distinguibili. Verifica sempre i quattro angoli.';
  const img=$('editor-image');

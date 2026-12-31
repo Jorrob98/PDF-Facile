@@ -115,3 +115,42 @@ console.log('PASS: precise editor 1/10 original-pixel moves at 820/1600/2040, ce
  controls.editor.hidden=true;assert.equal(api.move(10),false);
  console.log('PASS '+count+' source-pixel side moves, 8 invalid-input/frame vetoes and actual draft-only editor handler');
  }
+
+ {
+ // Real pixel rasters with fabricated geometry, including a weak lower
+ // edge and an adjacent card. No personal image or coordinates.
+ const w=1600,h=1200,box=(l,t,r,b)=>[{x:l/w,y:t/h},{x:r/w,y:t/h},{x:r/w,y:b/h},{x:l/w,y:b/h}];
+ const q=box(180,120,980,590),truth=box(180,120,980,625),other=box(180,790,980,1290).map(p=>({...p,y:Math.min(.98,p.y)}));
+ const source={width:w,height:h},hint={type:'cie',side:'retro'};
+ const make=(mode)=>{
+  const made=[],calls=[];
+  const scan={validQuad:q=>Array.isArray(q)&&q.length===4&&q.every(p=>p.x>0&&p.x<1&&p.y>0&&p.y<1),
+   resize:(s,n)=>{
+    const sw=n,sh=Math.round(n*h/w),data=new Uint8ClampedArray(sw*sh*4);
+    for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+     const px=x*w/sw,py=y*h/sh,inside=px>=180&&px<=980&&py>=120&&py<=625;
+     const color=inside?[190,220,230]:[100,100,100],i=(y*sw+x)*4;
+     data.set(mode==='weak'?[140,140,140,255]:[...color,255],i);
+    }
+    const c={width:sw,height:sh,getContext:()=>({getImageData:()=>({data})})};made.push(c);return c;
+   }};
+  const audit={inspectCanvas(c,r){calls.push(r);
+   if(r===q)return {verified:mode==='already'};
+   if(mode==='no-proof'||mode==='rim')return {verified:false,reviewOnly:true};
+   return {verified:true,quad:truth,confidence:.93,support:{sidesOk:4,coverage:[.9,.9,.9,.9],strength:45,areaChange:1}};
+  }};
+  return {scan,audit,made,calls};
+ };
+ let f=make('good'),r=ui.cieBottomProposal(source,q,[other],hint,f.scan,f.audit);
+ assert.ok(r?.needsReview&&r.physicallyVerified===false);assert.equal(r.method,'cie-bottom-reference-agreement');
+ assert.ok(f.made.every(c=>c.width===1&&c.height===1));
+ for(const mode of ['weak','already','no-proof','rim']){f=make(mode);assert.equal(ui.cieBottomProposal(source,q,[other],hint,f.scan,f.audit),null);assert.ok(f.made.every(c=>c.width===1&&c.height===1));}
+ f=make('good');
+ for(const profile of [{type:'cf',side:'retro'},{type:'cie',side:'fronte'},{type:'id-td1',side:'retro'},null])assert.equal(ui.cieBottomProposal(source,q,[other],profile,f.scan,f.audit),null);
+ assert.equal(ui.cieBottomProposal(source,q,[],hint,f.scan,f.audit),null);
+ assert.equal(ui.cieBottomProposal(source,q,[box(180,635,980,1100)],hint,f.scan,f.audit),null);
+ assert.equal(ui.cieBottomProposal(source,truth,[other],hint,f.scan,f.audit),null);
+ assert.equal(source.width,w);
+ assert.ok(html.includes('hidden=!cieBottomContext()'));assert.ok(html.includes('e.manualPending!==true||e.cropVerified===true'));
+ console.log('PASS selective CI draft: one positive, 11 negative cases, independent pixel snap and scratch release');
+ }
